@@ -21,6 +21,7 @@ import com.jarvis.assistant.Settings
 import com.jarvis.assistant.databinding.FragmentSettingsBinding
 import com.jarvis.assistant.voice.Kokoro
 import com.jarvis.assistant.voice.Speaker
+import com.jarvis.assistant.voice.SystemTtsCatalog
 
 class SettingsFragment : Fragment() {
 
@@ -62,6 +63,8 @@ class SettingsFragment : Fragment() {
             ui.speedLabel.text = speedText(v)
         }
         ui.previewButton.setOnClickListener { previewVoice() }
+        ui.refreshSystemVoices.setOnClickListener { loadSystemVoices() }
+        ui.openSystemTtsSettings.setOnClickListener { SystemTtsCatalog.openTtsSettings(requireContext()) }
         showVoiceSection()
 
         var previousVoiceUrl = ui.cloudUrl.text.toString()
@@ -162,14 +165,20 @@ class SettingsFragment : Fragment() {
 
     /** The cloud voice whose settings are in the fields right now, if any. */
     private var shownCloud: String? = null
+    private var voiceQueryToken = 0
 
     private fun showVoiceSection() {
         val engine = settings.voiceEngine
         ui.kokoroSection.visibility = if (engine == "kokoro") View.VISIBLE else View.GONE
+        ui.systemSection.visibility = if (engine == "system") View.VISIBLE else View.GONE
         val preset = CLOUD_VOICES.firstOrNull { it.id == engine }
         ui.cloudSection.visibility = if (preset != null) View.VISIBLE else View.GONE
         ui.voiceError.visibility = View.GONE
         shownCloud = preset?.id
+        if (engine == "system") {
+            loadSystemEngines()
+            return
+        }
         if (preset == null) return
         val config = settings.cloudVoice(preset.id)
         ui.cloudHint.setText(preset.keyHint)
@@ -180,6 +189,85 @@ class SettingsFragment : Fragment() {
         ui.cloudUrl.setText(config.baseUrl)
         ui.cloudKey.setText(config.apiKey)
         ui.cloudUrlLayout.visibility = if (preset.editableUrl) View.VISIBLE else View.GONE
+    }
+
+    private fun loadSystemEngines() {
+        val ctx = requireContext()
+        val engines = SystemTtsCatalog.discoverEngines(ctx)
+        ui.systemEngineChips.setOnCheckedStateChangeListener(null)
+        ui.systemEngineChips.removeAllViews()
+        ui.systemEngineChips.addChoice(getString(R.string.system_tts_default_engine), "")
+        engines.forEach { info ->
+            val label = if (info.isDefault) "${info.label} · default" else info.label
+            ui.systemEngineChips.addChoice(label, info.packageName)
+        }
+        val savedEngine = settings.systemTtsEngine
+        val validSaved = savedEngine.takeIf { pkg -> pkg.isEmpty() || engines.any { it.packageName == pkg } }.orEmpty()
+        if (validSaved != savedEngine) {
+            settings.systemTtsEngine = validSaved
+            settings.systemTtsVoice = ""
+        }
+        ui.systemEngineChips.select(validSaved)
+        ui.systemEngineChips.setOnCheckedStateChangeListener { _, _ ->
+            val selected = ui.systemEngineChips.selectedTag.orEmpty()
+            if (selected != settings.systemTtsEngine) {
+                settings.systemTtsEngine = selected
+                settings.systemTtsVoice = ""
+            }
+            loadSystemVoices()
+        }
+        if (engines.isEmpty()) {
+            ui.systemEngineStatus.visibility = View.VISIBLE
+            ui.systemEngineStatus.setText(R.string.system_tts_no_engines)
+            ui.systemVoiceChips.removeAllViews()
+            return
+        }
+        loadSystemVoices()
+    }
+
+    private fun loadSystemVoices() {
+        val ctx = requireContext()
+        val enginePkg = settings.systemTtsEngine.ifBlank { null }
+        val token = ++voiceQueryToken
+        ui.systemEngineStatus.visibility = View.VISIBLE
+        ui.systemEngineStatus.setText(R.string.system_tts_loading_voices)
+        ui.systemVoiceChips.setOnCheckedStateChangeListener(null)
+        ui.systemVoiceChips.removeAllViews()
+        ui.systemVoiceChips.addChoice(getString(R.string.system_tts_default_voice), "")
+        ui.systemVoiceChips.select("")
+
+        SystemTtsCatalog.discoverVoices(ctx, enginePkg) { voices, error ->
+            if (_ui == null || token != voiceQueryToken) return@discoverVoices
+            ui.systemVoiceChips.setOnCheckedStateChangeListener(null)
+            ui.systemVoiceChips.removeAllViews()
+            ui.systemVoiceChips.addChoice(getString(R.string.system_tts_default_voice), "")
+            if (error != null) {
+                ui.systemEngineStatus.visibility = View.VISIBLE
+                ui.systemEngineStatus.text = getString(R.string.system_tts_error, error)
+                ui.systemVoiceChips.select("")
+                return@discoverVoices
+            }
+            if (voices.isEmpty()) {
+                ui.systemEngineStatus.visibility = View.VISIBLE
+                ui.systemEngineStatus.setText(R.string.system_tts_no_voices)
+                ui.systemVoiceChips.select("")
+                return@discoverVoices
+            }
+            ui.systemEngineStatus.visibility = View.GONE
+            voices.take(MAX_SYSTEM_VOICE_CHIPS).forEach { v ->
+                ui.systemVoiceChips.addChoice(v.displayName, v.name)
+            }
+            val savedVoice = settings.systemTtsVoice
+            val selected = savedVoice.takeIf { id -> id.isEmpty() || voices.take(MAX_SYSTEM_VOICE_CHIPS).any { it.name == id } }.orEmpty()
+            ui.systemVoiceChips.select(selected)
+            ui.systemVoiceChips.setOnCheckedStateChangeListener { _, _ ->
+                settings.systemTtsVoice = ui.systemVoiceChips.selectedTag.orEmpty()
+            }
+        }
+    }
+
+    private companion object {
+        const val MAX_SYSTEM_VOICE_CHIPS = 24
     }
 
     private fun saveCloudFields() {

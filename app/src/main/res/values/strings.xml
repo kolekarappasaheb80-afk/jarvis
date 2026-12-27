@@ -67,6 +67,16 @@
     <string name="rerun_setup">Run the setup walkthrough again</string>
     <string name="engine_kokoro">Kokoro · on phone</string>
     <string name="engine_system">System voice</string>
+    <string name="system_tts_engine">Android TTS engine</string>
+    <string name="system_tts_default_engine">Device default</string>
+    <string name="system_tts_voice">Voice</string>
+    <string name="system_tts_default_voice">Engine default</string>
+    <string name="system_tts_loading_voices">Scanning available voices…</string>
+    <string name="system_tts_no_engines">No Android TTS engines found. Jarvis will use Kokoro or silence until one is installed.</string>
+    <string name="system_tts_no_voices">No individual voices reported by this engine; using its default voice.</string>
+    <string name="system_tts_refresh">Refresh voices</string>
+    <string name="system_tts_open_settings">TTS settings</string>
+    <string name="system_tts_error">TTS engine unavailable: %1$s</string>
     <string name="wake_phrase_value">Wake phrase · %1$s</string>
     <string name="custom_wake_title">Custom wake phrase</string>
     <string name="custom_wake_message">Add an English phrase to use alongside Hey Jarvis. Clear it to use the default.</string>

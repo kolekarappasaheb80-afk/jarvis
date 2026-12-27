@@ -49,8 +49,8 @@ Target Device: Samsung Galaxy Tab A 8.0 (2019), SM-T295 — Android 11 (API 30),
 | Phase 5 | Central Arc Reactor | Completed & pushed (`c0cb61a`) — structural check passed; Gradle pending (Maven Central 429) |
 | Phase 6 | Diagnostic gauges and waveform | Completed & pushed (`2867f20`) — structural check passed; Gradle pending (Maven Central 429) |
 | Phase 7 | Home screen and tablet layout | Completed & pushed (`9ecac55`) — 23/23 ID parity + `aapt2 compile` passed; Gradle pending (Maven Central 429) |
-| Phase 8 | Voice architecture audit | Completed (`docs/VOICE_AUDIT.md`; confirmed HayaiTTS uses standard Android `TTS_SERVICE` + `getVoices()` API; mapped Phases 9–11) |
-| Phase 9 | System TTS discovery and selection | Pending |
+| Phase 8 | Voice architecture audit | Completed & pushed (`3f6be0f`) |
+| Phase 9 | System TTS discovery and selection | Completed (`SystemTtsCatalog`, `Settings.systemTtsEngine/Voice`, `SettingsFragment` engine & voice pickers with timeout/error handling; `aapt2 compile` + structural checks passed; Gradle pending Maven Central 429) |
 | Phase 10 | HayaiTTS compatibility | Pending |
 | Phase 11 | Greeting and voice playback | Pending |
 | Phase 12 | Low-RAM optimisation | Pending |

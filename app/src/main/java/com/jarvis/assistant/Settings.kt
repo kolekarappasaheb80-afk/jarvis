@@ -230,6 +230,16 @@ class Settings(context: Context) {
         get() = prefs.getFloat("voice_speed", 1.0f)
         set(v) = prefs.edit().putFloat("voice_speed", v).apply()
 
+    /** Android TTS engine package name when [voiceEngine] is "system" (blank = device default). */
+    var systemTtsEngine: String
+        get() = prefs.getString("system_tts_engine", "")!!
+        set(v) = prefs.edit().putString("system_tts_engine", v.trim()).apply()
+
+    /** Framework [android.speech.tts.Voice.getName] selected on [systemTtsEngine] (blank = engine default). */
+    var systemTtsVoice: String
+        get() = prefs.getString("system_tts_voice", "")!!
+        set(v) = prefs.edit().putString("system_tts_voice", v.trim()).apply()
+
     // ---- Cloud voices ----
 
     fun cloudVoice(id: String): CloudVoiceConfig {
