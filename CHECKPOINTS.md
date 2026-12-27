@@ -45,8 +45,8 @@ Target Device: Samsung Galaxy Tab A 8.0 (2019), SM-T295 — Android 11 (API 30),
 | Phase 1 | Repository inspection, `vision-jarvis-custom` branch, checkpoint system | Completed & pushed (`85027b3`) |
 | Phase 2 | Reproducible cloud build verification (Android SDK + Gradle + baseline APK/tests) | Completed & pushed (`c69a14f`) |
 | Phase 3 | Workspace recovery and project audit | Completed & pushed (`0fde72c`) |
-| Phase 4 | HUD design system | Completed (deep-blue palette, `dimens.xml`, `themes.xml`, HUD drawables, launcher icon colors; `aapt2 compile` + XML cross-ref checks passed; Gradle/unit tests blocked by `repo.maven.apache.org` HTTP 429 rate limit — not a code defect) |
-| Phase 5 | Central Arc Reactor | Pending |
+| Phase 4 | HUD design system | Completed & pushed (`e9617a5`) — `aapt2 compile` + XML cross-ref passed; Gradle tests pending (Maven Central 429) |
+| Phase 5 | Central Arc Reactor | Completed (size-adaptive holographic Arc Reactor, cached shaders/trig tables, zero `onDraw` allocs, ~30 fps cap, `level` hook; structural check passed; Gradle compile pending Maven Central 429) |
 | Phase 6 | Diagnostic gauges and waveform | Pending |
 | Phase 7 | Home screen and tablet layout | Pending |
 | Phase 8 | Voice architecture audit | Pending |
