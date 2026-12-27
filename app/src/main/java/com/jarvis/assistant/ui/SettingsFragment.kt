@@ -140,7 +140,10 @@ class SettingsFragment : Fragment() {
 
     override fun onResume() {
         super.onResume()
-        Kokoro.warmUp(requireContext()) // so Preview responds quickly
+        val ctx = requireContext()
+        if (settings.voiceEngine == "kokoro" && !com.jarvis.assistant.util.DeviceProfile.isConstrained(ctx)) {
+            Kokoro.warmUp(ctx) // so Preview responds quickly on devices with headroom
+        }
         Downloads.listen(onDownload)
         refreshers.forEach { it() }
     }

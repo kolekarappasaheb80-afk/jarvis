@@ -67,4 +67,20 @@ class JarvisApp : Application() {
         super.onCreate()
         CrashReporter.install(this)
     }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        com.jarvis.assistant.voice.Kokoro.unload()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        val severe = level >= TRIM_MEMORY_RUNNING_LOW || level >= TRIM_MEMORY_BACKGROUND
+        val constrainedUiHidden =
+            level == TRIM_MEMORY_UI_HIDDEN && com.jarvis.assistant.util.DeviceProfile.isConstrained(this)
+        if (severe || constrainedUiHidden) {
+            com.jarvis.assistant.voice.Kokoro.unload()
+        }
+    }
 }

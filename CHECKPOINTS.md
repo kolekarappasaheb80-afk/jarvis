@@ -52,8 +52,8 @@ Target Device: Samsung Galaxy Tab A 8.0 (2019), SM-T295 — Android 11 (API 30),
 | Phase 8 | Voice architecture audit | Completed & pushed (`3f6be0f`) |
 | Phase 9 | System TTS discovery and selection | Completed & pushed (`bb49847`) — `aapt2 compile` + structural checks passed; Gradle pending (Maven Central 429) |
 | Phase 10 | HayaiTTS compatibility | Completed & pushed (`757aa73`) — `aapt2 compile` + structural checks passed; on-device SM-T295 test still required |
-| Phase 11 | Greeting and voice playback | Completed (`"Yes, sir?"` wake prompt & Kokoro stock phrase, `SystemVoice` engine/voice/rate/timeout/fallback, `Speaker` wiring + `warmUp()`, Settings error reporting) |
-| Phase 12 | Low-RAM optimisation | Pending |
+| Phase 11 | Greeting and voice playback | Completed & pushed (`91d5dde`) — structural checks passed; Gradle pending (Maven Central 429) |
+| Phase 12 | Low-RAM optimisation | Completed (`DeviceProfile`, `DeviceProfileTest`, `JarvisApp` `onTrimMemory`/`onLowMemory` unload hooks, 2 GB Kokoro budgets & 60s idle unload, guarded warmUp/prerender) |
 | Phase 13 | ARM compatibility and model safeguards | Pending |
 | Phase 14 | Automation reliability and privacy | Pending |
 | Phase 15 | Unit tests and code verification | Pending |

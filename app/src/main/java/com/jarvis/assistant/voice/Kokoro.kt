@@ -81,8 +81,8 @@ object Kokoro {
     /** Start loading in the background so the next reply has no delay. Safe to call often. */
     fun warmUp(context: Context) {
         val app = context.applicationContext
-        if (!isInstalled(app) || failed) return
-        worker.execute { engine(app); scheduleUnload() }
+        if (!isInstalled(app) || failed || com.jarvis.assistant.util.DeviceProfile.isUnderMemoryPressure(app)) return
+        worker.execute { engine(app); scheduleUnload(app) }
     }
 
     /**
@@ -215,27 +215,23 @@ object Kokoro {
                 speech.failed = true
             } finally {
                 speech.audio += END
-                scheduleUnload()
+                scheduleUnload(app)
             }
         }
         return speech
     }
 
-    /** Whether this phone is short of memory (4 GB or less). */
-    private fun lowMemory(context: Context): Boolean {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager ?: return false
-        val info = android.app.ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-        return am.isLowRamDevice || info.totalMem in 1..4_500_000_000L // 0 = unknown; "4 GB" phones report a little less
-    }
-
     // Kokoro needs about 250 MB loaded, and more the longer the piece it is making: 330 MB at 60
-    // characters, 400 MB at 100, 440 MB or more at 150. Phones with little memory get shorter pieces.
-    private fun maxPiece(context: Context) = if (lowMemory(context)) 90 else 150
+    // characters, 400 MB at 100, 440 MB or more at 150. Low-RAM devices get tighter caps.
+    private fun maxPiece(context: Context) =
+        com.jarvis.assistant.util.DeviceProfile.kokoroMaxPiece(
+            com.jarvis.assistant.util.DeviceProfile.memoryTier(context),
+        )
 
     /** Renders the stock phrases for a voice ahead of time (after the model is downloaded or the voice changes). */
     fun prerender(context: Context, speaker: Int, speed: Float) {
         val app = context.applicationContext
-        if (!isInstalled(app)) return
+        if (!isInstalled(app) || com.jarvis.assistant.util.DeviceProfile.isUnderMemoryPressure(app)) return
         worker.execute {
             for (phrase in STOCK_PHRASES) {
                 val f = cacheFile(app, phrase, speaker, speed)
@@ -243,7 +239,7 @@ object Kokoro {
                 val engine = engine(app) ?: return@execute
                 runCatching { writePcm(f, engine.generate(phrase, speaker, speed).samples) }
             }
-            scheduleUnload()
+            scheduleUnload(app)
         }
     }
 
@@ -296,12 +292,15 @@ object Kokoro {
         }
     }
 
-    private fun scheduleUnload() {
+    private fun scheduleUnload(context: Context) {
+        val delayMs = com.jarvis.assistant.util.DeviceProfile.kokoroIdleUnloadMs(
+            com.jarvis.assistant.util.DeviceProfile.memoryTier(context),
+        )
         unloadTask?.cancel(false)
         unloadTask = worker.schedule({
             tts?.release(); tts = null
-            Log.i(TAG, "unloaded after idle")
-        }, IDLE_UNLOAD_MS, TimeUnit.MILLISECONDS)
+            Log.i(TAG, "unloaded after idle (${delayMs} ms)")
+        }, delayMs, TimeUnit.MILLISECONDS)
     }
 
     private fun cacheFile(context: Context, text: String, speaker: Int, speed: Float): File =
