@@ -37,7 +37,7 @@ object Kokoro {
     private const val RETRY_LOAD_MS = 60_000L
     const val MODEL_URL = "https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-int8-en-v0_19.tar.bz2"
     val STOCK_PHRASES = listOf(
-        "Yes?", "On it.", "Please unlock your phone and I'll get started.",
+        "Yes, sir?", "Yes?", "On it.", "Please unlock your phone and I'll get started.",
         // short replies to the most common instant commands, ready before they are needed
         "Okay.", "Done.", "Going back.", "Home.", "Flashlight on.", "Flashlight off.", "Paused.", "Playing.",
         "Sorry, I didn't catch that.",

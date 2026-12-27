@@ -44,7 +44,11 @@ class Speaker(context: Context, private val offlineOnly: Boolean = false) {
 
     /** The last problem with the chosen voice, for Settings. */
     val lastError: String?
-        get() = configurationError ?: if (cloudConfig() != null || settings.voiceEngine in CLOUD_VOICES.map { it.id }) cloud.lastError else Kokoro.lastError
+        get() = configurationError ?: when {
+            cloudConfig() != null || settings.voiceEngine in CLOUD_VOICES.map { it.id } -> cloud.lastError
+            settings.voiceEngine == "system" -> system.lastError
+            else -> Kokoro.lastError ?: if (speakingWithSystem) system.lastError else null
+        }
 
     fun speak(text: String, onDone: () -> Unit = {}) {
         val config = cloudConfig()
@@ -88,7 +92,10 @@ class Speaker(context: Context, private val offlineOnly: Boolean = false) {
         speakingWithKokoro = false
         speakingWithSystem = true
         measurable = false
-        // Replies are in English, so read them with an English voice whatever the phone's language is.
+        system.enginePackage = settings.systemTtsEngine
+        system.voiceName = settings.systemTtsVoice
+        system.speechRate = settings.voiceSpeed
+        // Replies are in English, so prefer an English voice whatever the phone's language is.
         system.locale = java.util.Locale.forLanguageTag(ReplyLanguage.englishTag())
         system.speak(text, onDone)
     }
@@ -104,7 +111,18 @@ class Speaker(context: Context, private val offlineOnly: Boolean = false) {
     }
 
     /** Load the voice now so the next reply starts without delay. */
-    fun warmUp() { if (usingKokoro) Kokoro.warmUp(app) }
+    fun warmUp() {
+        when {
+            usingKokoro -> Kokoro.warmUp(app)
+            settings.voiceEngine == "system" -> {
+                usedSystem = true
+                system.enginePackage = settings.systemTtsEngine
+                system.voiceName = settings.systemTtsVoice
+                system.speechRate = settings.voiceSpeed
+                system.warmUp()
+            }
+        }
+    }
 
     fun stop() {
         Kokoro.stop() // stops the shared speaker output, whichever voice is using it

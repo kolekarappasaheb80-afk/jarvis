@@ -458,8 +458,8 @@ class JarvisService : Service() {
         }
     }
 
-    /** What Jarvis says when woken and the user has not started speaking: the day's first greeting, otherwise "Yes?". */
-    private fun wakePrompt(): String = greeting.takeGreeting() ?: "Yes?"
+    /** What Jarvis says when woken and the user has not started speaking: the day's first greeting, otherwise "Yes, sir?". */
+    private fun wakePrompt(): String = greeting.takeGreeting() ?: "Yes, sir?"
 
     /** Offline English recognition, unless the user chose Hindi/Hinglish (then Google's recognizer is used). */
     private val useOfflineAsr get() = voice.canTranscribe && settings.speechLanguage == "en"
