@@ -90,8 +90,8 @@ class Settings(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("jarvis", Context.MODE_PRIVATE)
 
     var maxSteps: Int
-        get() = prefs.getInt("max_steps", 40)
-        set(v) = prefs.edit().putInt("max_steps", v).apply()
+        get() = com.jarvis.assistant.agent.AutomationSafety.clampMaxSteps(prefs.getInt("max_steps", 40))
+        set(v) = prefs.edit().putInt("max_steps", com.jarvis.assistant.agent.AutomationSafety.clampMaxSteps(v)).apply()
 
     /** Whether the model may request screenshots (needs a vision-capable model and Android 11+). */
     var allowScreenshots: Boolean

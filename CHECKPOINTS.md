@@ -70,9 +70,9 @@ Target Device: Samsung Galaxy Tab A 8.0 (2019), SM-T295 — Android 11 (API 30),
 | Phase 11 | Greeting and voice playback | Completed & pushed (`91d5dde`) — structural checks passed; Gradle pending (Maven Central 429) |
 | Phase 12 | Low-RAM optimisation | Completed & pushed (`4185b43`) — structural checks passed; Gradle pending (Maven Central 429) |
 | Phase 13 | ARM compatibility and model safeguards | Completed & pushed (`9bd75b7`) — `EmbeddedRuntime` 2 GB LLM guard, `ModelDownloader` storage margin + timeouts + temp cleanup, `docs/ARM_COMPATIBILITY.md` |
-| Phase 14 | Accessibility automation reliability | Completed (pending commit hash below) — `:app:compileDebugKotlin` & unit-test compile passed; 31/31 non-Robolectric tests passed; 19 Robolectric tests blocked by Maven Central HTTP 429 (`android-all-instrumented-15-robolectric-12650502-i7.jar`); physical SM-T295 test pending |
-| Phase 15 | Automation safety and privacy | Pending |
-| Phase 16 | Unit tests and compilation | Pending |
+| Phase 14 | Accessibility automation reliability | Completed & pushed (`e0d3b5c`) — `:app:compileDebugKotlin` & unit-test compile passed; 31/31 non-Robolectric tests passed; 19 Robolectric tests blocked by Maven Central HTTP 429; physical SM-T295 test pending |
+| Phase 15 | Automation safety and privacy | Completed (pending push below) — `AutomationSafety` step/duration caps, loop guard, cloud redaction, password input block, `cancelPendingReview`, `long_press` confirmation, Hindi regex fix; 36/36 JVM tests passed |
+| Phase 16 | Unit tests and compilation | In progress |
 | Phase 17 | Regression and feature verification | Pending |
 | Phase 18 | APK build and ABI packaging | Pending |
 | Phase 19 | APK compatibility and final technical inspection | Pending |
@@ -100,4 +100,19 @@ Target Device: Samsung Galaxy Tab A 8.0 (2019), SM-T295 — Android 11 (API 30),
   - `agent.FastCommandRouterTest`: 0/7 executed (same Maven Central HTTP 429)
   - `PrivacyBoundaryTest`: 0/7 executed (same Maven Central HTTP 429)
 - **Not yet verified**: Robolectric tests (blocked by external Maven Central 429) and physical-device testing on SM-T295.
+
+## Phase 15 Notes — Automation Safety and Privacy (2026-12-27)
+
+- **Changes**:
+  - `agent/AutomationSafety.kt` (new): hard step clamp (`5..80`), 5-minute run deadline (`MAX_RUN_DURATION_MS`), `RepeatedActionGuard` (blocks >2 identical consecutive calls, aborts after 4 repeat blocks or 5 consecutive failures), `redactForOnlineAi` (masks Bearer tokens, known API keys, labeled OTP/PIN/CVV/password values, and 13–19 digit card/account numbers while preserving `+`-prefixed phone numbers and normal UI text), and pure-JVM `signature(name, Map)`.
+  - `agent/SensitiveActions.kt`: added destructive/financial/Hindi confirmation labels (`uninstall`, `factory reset`, `erase`, `purchase`, `checkout`, `confirm order`, `clear data`, `clear all`, `remove account`, `भेजें`, `भुगतान`, `हटाएं`, `खरीदें`) and fixed Devanagari boundary bug (replaced trailing `\b` with `(?=\s|$|[.,!?;:])` after `AutomationSafetyTest` caught `भुगतान` mismatch).
+  - `Settings.kt`: clamped `maxSteps` getter/setter via `AutomationSafety.clampMaxSteps`.
+  - `agent/PhoneAgent.kt`: enforced clamped step limit, wall-clock deadline, `RepeatedActionGuard`, post-`send` cancellation check, confirmation check on `long_press`, `redactForOnlineAi` for non-local/cloud models, and capped exception messages (`take(160)`).
+  - `accessibility/JarvisAccessibilityService.kt`: added `cancelPendingReview()` and defense-in-depth refusal to type into `isPassword` nodes.
+  - `service/JarvisService.kt`: called `JarvisAccessibilityService.instance?.cancelPendingReview()` in `cancelForeground()`.
+  - `agent/OpenAiCompatibleSession.kt`: reduced cloud full text history to 2 screens (1 on-phone) and screenshot retention to 1 image; removed raw HTTP error body logging from `Log.e`.
+  - `agent/AutomationSafetyTest.kt` (new): 5 pure-JVM unit tests.
+- **Compilation**: `:app:compileDebugKotlin` and `:app:compileDebugUnitTestKotlin` passed cleanly.
+- **Tests executed**: `AutomationSafetyTest` (5/5), `SensitiveActionsTest` (5/5), `AppTipsTest` (5/5), `router.FastCommandRouterTest` (21/21) — **36/36 passed**. (`AnthropicTransportTest` and `RateLimitTest` were blocked by Maven Central HTTP 429 downloading Robolectric's `android-all-instrumented` jar.)
+
 

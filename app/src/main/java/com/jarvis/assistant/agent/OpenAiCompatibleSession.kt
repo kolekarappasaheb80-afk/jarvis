@@ -179,8 +179,8 @@ class OpenAiCompatibleSession(
             execute(stream = true).use { resp ->
                 if (!resp.isSuccessful) {
                     val err = resp.body?.string().orEmpty()
-                    Log.e("JarvisAPI", "HTTP ${resp.code}: $err")
-                    throw IOException("HTTP ${resp.code} from ${config.preset.label}: ${err.take(500)}")
+                    Log.e("JarvisAPI", "HTTP ${resp.code} from ${config.preset.label}")
+                    throw IOException("HTTP ${resp.code} from ${config.preset.label}: ${err.take(240)}")
                 }
                 val reader = (resp.body ?: throw IOException("Empty response")).byteStream().bufferedReader()
                 while (true) {
@@ -294,14 +294,20 @@ class OpenAiCompatibleSession(
      * sending. This keeps long tasks inside the small context windows local models often have.
      */
     private fun trimmedHistory(): List<JSONObject> {
-        val observationIdx = messages.indices.filter { i ->
-            val m = messages[i]
-            m.optString("role") == "tool" || (m.optString("role") == "user" && m.opt("content") is JSONArray)
+        val textObservationIdx = messages.indices.filter { i ->
+            messages[i].optString("role") == "tool"
         }
-        // A cloud model sees its last three screens in full, as in the first versions; the phone's small model one.
-        val keep = observationIdx.takeLast(if (onPhone) 1 else KEEP_FULL_OBSERVATIONS).toSet()
+        val imageObservationIdx = messages.indices.filter { i ->
+            val m = messages[i]
+            m.optString("role") == "user" && m.opt("content") is JSONArray
+        }
+        // Minimise online AI exposure and bandwidth: keep at most 2 text screens for cloud (1 on-phone) and only 1 screenshot.
+        val keepText = textObservationIdx.takeLast(if (onPhone) 1 else KEEP_FULL_OBSERVATIONS).toSet()
+        val keepImages = imageObservationIdx.takeLast(1).toSet()
         return messages.mapIndexed { i, m ->
-            if (i !in observationIdx || i in keep) return@mapIndexed m
+            val isOldText = i in textObservationIdx && i !in keepText
+            val isOldImage = i in imageObservationIdx && i !in keepImages
+            if (!isOldText && !isOldImage) return@mapIndexed m
             val copy = JSONObject(m.toString())
             when (val c = copy.opt("content")) {
                 is String -> copy.put("content", c.substringBefore(SCREEN_MARKER).trim() + "\n(older screen omitted)")
@@ -312,7 +318,7 @@ class OpenAiCompatibleSession(
     }
 
     companion object {
-        private const val KEEP_FULL_OBSERVATIONS = 3
+        private const val KEEP_FULL_OBSERVATIONS = 2
         /** How many other Gemini models to try when one hits its limit. */
         private const val MAX_MODEL_SWITCHES = 3
         /** The longest wait for a per-minute limit before giving up; the user is waiting for an answer. */

@@ -652,6 +652,7 @@ class JarvisService : Service() {
         taskId++ // anything still working for the old foreground id is now stale
         activeSession?.cancel()
         activeSession = null
+        JarvisAccessibilityService.instance?.cancelPendingReview()
         cancelAck()
         return outcome?.message() ?: getString(R.string.routine_stopped).takeIf { wasPaused }
     }

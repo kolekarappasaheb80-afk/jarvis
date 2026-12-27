@@ -134,12 +134,18 @@ class PhoneAgent(
             "\n\nAnother assistant started this task and was interrupted. It already did these actions, in order:\n" +
                 actionLog.joinToString("\n") { "- $it" } + "\nCheck the current screen and continue from there; don't repeat anything already done (for example, don't send a message twice)."
         } else ""
+        val stepLimit = AutomationSafety.clampMaxSteps(settings.maxSteps)
+        val deadlineMs = sessionStartedAt + AutomationSafety.MAX_RUN_DURATION_MS
+        val repeatGuard = AutomationSafety.RepeatedActionGuard()
         var userText: String? = "${earlier}${contextNotes(task, profile)}Task: $task$handover\n\n${observe(a11y)}"
         var outputs = emptyList<ToolOutput>()
         var nudges = 0
 
-        for (step in 1..settings.maxSteps) {
+        for (step in 1..stepLimit) {
             if (host.isCancelled) return Outcome.Done(AgentResult(false, "Okay, I stopped."))
+            if (android.os.SystemClock.elapsedRealtime() >= deadlineMs) {
+                return Outcome.Done(AgentResult(false, "I stopped because this task took too long."))
+            }
             host.status("Thinking with $name (step $step)…")
             if (settings.aiMode == com.jarvis.assistant.ai.AiMode.OFFLINE && profile.runtimeClient == null) return Outcome.Done(AgentResult(false, "Offline mode is active."))
             val modelStartedAt = android.os.SystemClock.elapsedRealtime()
@@ -152,8 +158,9 @@ class PhoneAgent(
                 }
                 Log.e(TAG, "model call failed", e)
                 return if (e is RateLimited) Outcome.ModelFailed(e.message.orEmpty(), limited = true)
-                else Outcome.ModelFailed("$name: ${e.message?.take(200)}")
+                else Outcome.ModelFailed("$name: ${e.message?.take(160)}")
             }
+            if (host.isCancelled) return Outcome.Done(AgentResult(false, "Okay, I stopped."))
             Log.i(TAG, "step=$step model=${android.os.SystemClock.elapsedRealtime() - modelStartedAt}ms tool_calls=${turn.toolCalls.size}")
             userText = null
             if (turn.stopNote != null && turn.toolCalls.isEmpty()) return Outcome.Done(AgentResult(false, turn.stopNote))
@@ -179,12 +186,24 @@ class PhoneAgent(
                     return Outcome.Done(AgentResult(call.arguments.optBoolean("success", true), call.arguments.optString("summary", "Done.")))
                 }
                 if (host.isCancelled) return Outcome.Done(AgentResult(false, "Okay, I stopped."))
+                val repeatDecision = repeatGuard.checkBefore(AutomationSafety.signature(call.name, call.arguments))
+                if (repeatDecision == AutomationSafety.RepeatedActionGuard.Decision.ABORT_LOOP) {
+                    return Outcome.Done(AgentResult(false, "I stopped because I kept repeating the same action without making progress."))
+                }
+                if (repeatDecision == AutomationSafety.RepeatedActionGuard.Decision.BLOCK_REPEAT) {
+                    host.recordStep("Stopped a repeated action.")
+                    results += ToolOutput(call.id, "Blocked: you already repeated the exact same ${call.name} action. Try a different approach or call finish.", isError = true)
+                    continue
+                }
                 val activeService = JarvisAccessibilityService.instance
                     ?: return Outcome.Done(AgentResult(false, "Phone control stopped responding. Please check that it is still turned on."))
                 val output = execute(activeService, call)
                 if (output.text == SensitiveActions.MANUAL) return Outcome.Done(AgentResult(false, SensitiveActions.MANUAL))
                 results += output
                 if (!output.isError && !output.text.startsWith("Blocked:")) actionLog += call.name
+                if (repeatGuard.recordOutcome(output.isError)) {
+                    return Outcome.Done(AgentResult(false, "I stopped after repeated failed actions. Please check the screen."))
+                }
             }
             outputs = results + skipped
         }
@@ -220,7 +239,20 @@ class PhoneAgent(
                         }
                     }
                 }
-                "long_press" -> a11y.longPress(a.getInt("element_id")).also { failed = isActionFailure(it) }
+                "long_press" -> {
+                    val id = a.getInt("element_id")
+                    val label = a11y.labelOf(id)
+                    val sensitive = SensitiveActions.needsConfirmation(label)
+                    if (settings.confirmSensitive && sensitive && !userConfirmed) {
+                        settleMs = 0
+                        "Blocked: long-pressing \"$label\" may perform a sensitive action. First use ask_user to confirm with the user."
+                    } else {
+                        a11y.longPress(id).also {
+                            failed = isActionFailure(it)
+                            if (sensitive && !failed) { userConfirmed = false; host.onIrreversible() }
+                        }
+                    }
+                }
                 "tap_point" -> {
                     val x = a.getDouble("x").toFloat()
                     val y = a.getDouble("y").toFloat()
@@ -334,7 +366,7 @@ class PhoneAgent(
         } catch (e: Exception) {
             host.recordStep("Could not finish the ${call.name.replace('_', ' ')} step.")
             Log.w(TAG, "tool ${call.name} failed", e)
-            ToolOutput(call.id, "Failed: ${e.message}\n\n${safeObserve(a11y)}", isError = true)
+            ToolOutput(call.id, "Failed: ${e.message?.take(160)}\n\n${safeObserve(a11y)}", isError = true)
         }
     }
 
@@ -371,7 +403,7 @@ class PhoneAgent(
         observe(a11y)
     } catch (e: Exception) {
         Log.w(TAG, "screen observe failed", e)
-        "${OpenAiCompatibleSession.SCREEN_MARKER} ===\n(Screen unavailable: ${e.message ?: "error"})"
+        "${OpenAiCompatibleSession.SCREEN_MARKER} ===\n(Screen unavailable: ${e.message?.take(160) ?: "error"})"
     }
 
     /** Things that change from request to request. They go in the user message so the system prompt stays identical and cacheable. */
@@ -393,7 +425,11 @@ class PhoneAgent(
         if (host.isCancelled) return "Task stopped."
         val snapshot = a11y.readScreen(if (compact) COMPACT_ELEMENTS else 300)
         var screen = snapshot.text
-        if (compact && screen.length > COMPACT_SCREEN_CHARS) screen = screen.take(COMPACT_SCREEN_CHARS) + "\n(screen list shortened)\n"
+        if (compact) {
+            if (screen.length > COMPACT_SCREEN_CHARS) screen = screen.take(COMPACT_SCREEN_CHARS) + "\n(screen list shortened)\n"
+        } else {
+            screen = AutomationSafety.redactForOnlineAi(screen)
+        }
         Log.i(TAG, "screen_read=${android.os.SystemClock.elapsedRealtime() - startedAt}ms chars=${screen.length}")
         // Tips go before the screen marker, so they stay in the conversation when older screens are trimmed.
         val tip = appTips?.forForeground(snapshot.foregroundPackage)?.let { "$it\n\n" }.orEmpty()

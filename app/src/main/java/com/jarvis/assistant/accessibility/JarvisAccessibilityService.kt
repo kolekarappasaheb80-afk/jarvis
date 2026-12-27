@@ -381,6 +381,11 @@ class JarvisAccessibilityService : AccessibilityService() {
         return "Tap failed."
     }
 
+    /** Immediately clears any pending manual-tap review wait when a task is cancelled. */
+    fun cancelPendingReview() {
+        review = null
+    }
+
     /**
      * Types [text] into element [id] (or the focused field). [submit] presses Enter, which is done for search boxes only:
      * in a chat, Enter can send the message, which needs the person's confirmation like the Send button.
@@ -399,6 +404,9 @@ class JarvisAccessibilityService : AccessibilityService() {
         }
         val labelId = id?.let { "[$it]" } ?: "focused field"
         check(runCatching { node.isEditable }.getOrDefault(false)) { "Element $labelId is not a text field." }
+        if (runCatching { node.isPassword }.getOrDefault(false)) {
+            return "Blocked: please enter passwords manually on your device."
+        }
         val wasFocused = runCatching { node.isFocused }.getOrDefault(false)
         if (!wasFocused) runCatching { node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
