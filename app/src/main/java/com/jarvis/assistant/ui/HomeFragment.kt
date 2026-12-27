@@ -65,6 +65,7 @@ class HomeFragment : Fragment() {
         super.onResume()
         if (_ui == null) return
         ui.reactor.animate = true
+        ui.waveform.animate = true
         JarvisService.statusListener = { if (_ui != null) refresh() }
         refresh()
     }
@@ -90,6 +91,12 @@ class HomeFragment : Fragment() {
             Phase.LISTENING -> ArcReactorView.Mode.LISTENING
             Phase.WORKING -> ArcReactorView.Mode.WORKING
         }
+        ui.waveform.mode = when (phase) {
+            Phase.OFF -> HudWaveformView.Mode.OFF
+            Phase.IDLE -> HudWaveformView.Mode.IDLE
+            Phase.LISTENING -> HudWaveformView.Mode.LISTENING
+            Phase.WORKING -> HudWaveformView.Mode.WORKING
+        }
         ui.statusLabel.text = when (phase) {
             Phase.OFF -> getString(R.string.phase_off)
             Phase.IDLE -> getString(R.string.phase_ready)
@@ -103,9 +110,9 @@ class HomeFragment : Fragment() {
         ui.abortButton.visibility = if (phase == Phase.WORKING) View.VISIBLE else View.GONE
 
         ui.powerButton.text = getString(if (running) R.string.turn_off else R.string.turn_on)
-        // Primary button when off; quiet outlined button when on.
+        // Solid cyan accent when off; subtle bordered surface button when running.
         ui.powerButton.backgroundTintList = ColorStateList.valueOf(ctx.color(if (running) R.color.surface_high else R.color.accent))
-        val fg = ctx.color(if (running) R.color.text else R.color.on_accent)
+        val fg = ctx.color(if (running) R.color.hud_cyan_bright else R.color.on_accent)
         ui.powerButton.setTextColor(fg)
         ui.powerButton.iconTint = ColorStateList.valueOf(fg)
 
@@ -118,6 +125,68 @@ class HomeFragment : Fragment() {
             (if (primary == null) listOf(getString(R.string.setup_needs_model)) else emptyList())
         ui.setupBanner.visibility = if (missing.isEmpty()) View.GONE else View.VISIBLE
         ui.setupBannerText.text = getString(R.string.setup_banner, missing.joinToString(", "))
+
+        updateTelemetry(ctx, running)
+    }
+
+    private fun updateTelemetry(ctx: android.content.Context, running: Boolean) {
+        // Memory usage (zero background polling; sampled on UI refresh only)
+        val am = ctx.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager
+        if (am != null) {
+            val info = android.app.ActivityManager.MemoryInfo()
+            am.getMemoryInfo(info)
+            val total = info.totalMem
+            if (total > 0L) {
+                val usedFraction = ((total - info.availMem).toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                val pct = (usedFraction * 100f).toInt()
+                val status = when {
+                    info.lowMemory || usedFraction >= 0.85f -> HudGaugeView.Status.ALERT
+                    usedFraction >= 0.72f -> HudGaugeView.Status.WARN
+                    else -> HudGaugeView.Status.NOMINAL
+                }
+                ui.gaugeMemory.setGauge("MEM", "$pct%", usedFraction, status)
+            } else {
+                ui.gaugeMemory.setGauge("MEM", "--", 0f, HudGaugeView.Status.OFF)
+            }
+        }
+
+        // Battery level (sticky broadcast read — no receiver registered)
+        val battery = ctx.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        val level = battery?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val scale = battery?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1) ?: -1
+        if (level >= 0 && scale > 0) {
+            val frac = (level.toFloat() / scale.toFloat()).coerceIn(0f, 1f)
+            val pct = (frac * 100f).toInt()
+            val status = when {
+                pct <= 15 -> HudGaugeView.Status.ALERT
+                pct <= 30 -> HudGaugeView.Status.WARN
+                else -> HudGaugeView.Status.NOMINAL
+            }
+            ui.gaugeBattery.setGauge("PWR", "$pct%", frac, status)
+        } else {
+            ui.gaugeBattery.setGauge("PWR", "--", 0f, HudGaugeView.Status.OFF)
+        }
+
+        // Assistant mode / link status
+        val online = com.jarvis.assistant.ai.Connectivity.isOnline(ctx)
+        val mode = settings.aiMode
+        val modeLabel = when (mode) {
+            com.jarvis.assistant.ai.AiMode.OFFLINE -> "LOC"
+            com.jarvis.assistant.ai.AiMode.ONLINE -> if (online) "NET" else "ERR"
+            com.jarvis.assistant.ai.AiMode.AUTO -> if (online) "AUTO" else "LOC"
+        }
+        val linkProgress = when {
+            !running -> 0.25f
+            mode == com.jarvis.assistant.ai.AiMode.OFFLINE -> 0.65f
+            online -> 1.0f
+            else -> 0.35f
+        }
+        val linkStatus = when {
+            !running -> HudGaugeView.Status.OFF
+            mode == com.jarvis.assistant.ai.AiMode.ONLINE && !online -> HudGaugeView.Status.WARN
+            else -> HudGaugeView.Status.NOMINAL
+        }
+        ui.gaugeLink.setGauge("AI", modeLabel, linkProgress, linkStatus)
     }
 
     private fun runTypedCommand() {

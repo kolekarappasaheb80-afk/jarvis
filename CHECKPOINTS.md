@@ -47,8 +47,8 @@ Target Device: Samsung Galaxy Tab A 8.0 (2019), SM-T295 — Android 11 (API 30),
 | Phase 3 | Workspace recovery and project audit | Completed & pushed (`0fde72c`) |
 | Phase 4 | HUD design system | Completed & pushed (`e9617a5`) — `aapt2 compile` + XML cross-ref passed; Gradle tests pending (Maven Central 429) |
 | Phase 5 | Central Arc Reactor | Completed & pushed (`c0cb61a`) — structural check passed; Gradle pending (Maven Central 429) |
-| Phase 6 | Diagnostic gauges and waveform | Completed (`HudGaugeView`, `HudWaveformView`, zero `onDraw` allocs, zero idle timers, ~30 fps active cap; structural check passed; Gradle pending Maven Central 429) |
-| Phase 7 | Home screen and tablet layout | Pending |
+| Phase 6 | Diagnostic gauges and waveform | Completed & pushed (`2867f20`) — structural check passed; Gradle pending (Maven Central 429) |
+| Phase 7 | Home screen and tablet layout | Completed (portrait + 2-column landscape/tablet `fragment_home.xml`, 23/23 ID parity, `HomeFragment` telemetry gauges & waveform wiring; `aapt2 compile` passed; Gradle pending Maven Central 429) |
 | Phase 8 | Voice architecture audit | Pending |
 | Phase 9 | System TTS discovery and selection | Pending |
 | Phase 10 | HayaiTTS compatibility | Pending |

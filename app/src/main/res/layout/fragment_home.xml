@@ -13,10 +13,11 @@
         android:focusable="true"
         android:focusableInTouchMode="true"
         android:orientation="vertical"
-        android:paddingHorizontal="18dp"
-        android:paddingTop="20dp"
+        android:paddingHorizontal="@dimen/hud_screen_pad"
+        android:paddingTop="18dp"
         android:paddingBottom="24dp">
 
+        <!-- HUD Header -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -30,10 +31,18 @@
                 android:orientation="vertical">
 
                 <TextView
-                    style="@style/Jarvis.PageTitle"
+                    style="@style/Jarvis.HudTitle"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Jarvis"
+                    android:text="J.A.R.V.I.S."
+                    tools:ignore="HardcodedText" />
+
+                <TextView
+                    style="@style/Jarvis.HudLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="TACTICAL HUD · MK VII"
                     tools:ignore="HardcodedText" />
             </LinearLayout>
 
@@ -41,19 +50,25 @@
                 android:id="@+id/modelPill"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:drawablePadding="2dp"
+                android:background="@drawable/bg_hud_chip"
+                android:drawablePadding="4dp"
                 android:ellipsize="end"
                 android:gravity="center_vertical"
-                android:maxWidth="150dp"
+                android:maxWidth="170dp"
                 android:maxLines="1"
+                android:minHeight="36dp"
                 android:paddingHorizontal="12dp"
                 android:paddingVertical="6dp"
-                android:textColor="@color/text_dim"
-                android:textSize="14sp"
+                android:textColor="@color/hud_cyan_bright"
+                android:textSize="13sp"
                 app:drawableEndCompat="@drawable/ic_chevron"
-                app:drawableTint="@color/text_dim"
+                app:drawableTint="@color/hud_cyan"
                 tools:text="Claude" />
         </LinearLayout>
+
+        <View
+            style="@style/Jarvis.HudDivider"
+            android:layout_marginTop="14dp" />
 
         <!-- Shown after a crash, so the user can send the report -->
         <com.google.android.material.card.MaterialCardView
@@ -61,7 +76,7 @@
             style="@style/Jarvis.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:visibility="gone"
             app:contentPadding="14dp"
             app:strokeColor="@color/danger"
@@ -77,8 +92,7 @@
                     android:layout_height="wrap_content"
                     android:text="@string/crash_banner"
                     android:textColor="@color/text"
-                    android:textSize="14sp"
-                    tools:ignore="HardcodedText" />
+                    android:textSize="14sp" />
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -93,8 +107,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:text="@string/dismiss"
-                        android:textColor="@color/text_dim"
-                        tools:ignore="HardcodedText" />
+                        android:textColor="@color/text_dim" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/crashShare"
@@ -102,8 +115,7 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
-                        android:text="@string/crash_share"
-                        tools:ignore="HardcodedText" />
+                        android:text="@string/crash_share" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
@@ -114,10 +126,10 @@
             style="@style/Jarvis.Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:clickable="true"
             android:focusable="true"
-            app:contentPadding="14dp"
+            app:contentPadding="12dp"
             app:strokeColor="@color/warn"
             app:strokeWidth="1dp">
 
@@ -128,8 +140,8 @@
                 android:orientation="horizontal">
 
                 <ImageView
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:src="@drawable/ic_bolt"
                     app:tint="@color/warn"
                     tools:ignore="ContentDescription" />
@@ -138,98 +150,131 @@
                     android:id="@+id/setupBannerText"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
+                    android:layout_marginStart="10dp"
                     android:layout_weight="1"
                     android:textColor="@color/text"
-                    android:textSize="14sp"
+                    android:textSize="13sp"
                     tools:text="2 setup steps left. Tap to finish." />
 
                 <ImageView
-                    android:layout_width="24dp"
-                    android:layout_height="24dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:src="@drawable/ic_chevron"
                     app:tint="@color/text_dim"
                     tools:ignore="ContentDescription" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <!-- Central Arc Reactor Core -->
         <com.jarvis.assistant.ui.ArcReactorView
             android:id="@+id/reactor"
-            android:layout_width="180dp"
-            android:layout_height="180dp"
+            android:layout_width="210dp"
+            android:layout_height="210dp"
             android:layout_gravity="center_horizontal"
-            android:layout_marginTop="40dp" />
+            android:layout_marginTop="20dp" />
+
+        <!-- Audio / State Waveform -->
+        <com.jarvis.assistant.ui.HudWaveformView
+            android:id="@+id/waveform"
+            android:layout_width="220dp"
+            android:layout_height="34dp"
+            android:layout_gravity="center_horizontal"
+            android:layout_marginTop="6dp" />
 
         <TextView
             android:id="@+id/statusLabel"
+            style="@style/Jarvis.HudStatus"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="24dp"
-            android:fontFamily="sans-serif-medium"
+            android:layout_marginTop="12dp"
             android:gravity="center"
-            android:textColor="@color/text"
-            android:textSize="20sp"
-            tools:text="Ready" />
+            tools:text="READY" />
 
         <TextView
             android:id="@+id/statusText"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:gravity="center"
             android:lineSpacingExtra="2dp"
             android:paddingHorizontal="12dp"
             android:textColor="@color/text_dim"
-            android:textSize="15sp"
+            android:textSize="14sp"
             tools:text="Say &quot;Hey Jarvis&quot;" />
 
         <TextView
             android:id="@+id/lastResult"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:gravity="center"
             android:paddingHorizontal="16dp"
-            android:textColor="@color/text_dim"
-            android:textSize="13sp"
+            android:textColor="@color/hud_text_label"
+            android:textSize="12sp"
             android:visibility="gone" />
 
+        <!-- Compact Holographic Telemetry Strip -->
+        <LinearLayout
+            style="@style/Jarvis.HudPanel"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:gravity="center"
+            android:orientation="horizontal">
+
+            <com.jarvis.assistant.ui.HudGaugeView
+                android:id="@+id/gaugeMemory"
+                android:layout_width="0dp"
+                android:layout_height="84dp"
+                android:layout_weight="1" />
+
+            <com.jarvis.assistant.ui.HudGaugeView
+                android:id="@+id/gaugeBattery"
+                android:layout_width="0dp"
+                android:layout_height="84dp"
+                android:layout_weight="1" />
+
+            <com.jarvis.assistant.ui.HudGaugeView
+                android:id="@+id/gaugeLink"
+                android:layout_width="0dp"
+                android:layout_height="84dp"
+                android:layout_weight="1" />
+        </LinearLayout>
+
+        <!-- Primary Activation & Abort -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/powerButton"
+            style="@style/Jarvis.PrimaryButton"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:layout_marginTop="32dp"
-            android:fontFamily="sans-serif-medium"
-            android:textSize="15sp"
-            app:cornerRadius="12dp"
+            android:layout_height="@dimen/hud_button_height"
+            android:layout_marginTop="18dp"
             app:icon="@drawable/ic_power"
             app:iconGravity="textStart"
             tools:text="Turn on" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/abortButton"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+            style="@style/Jarvis.SecondaryButton"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
+            android:layout_height="@dimen/hud_button_height"
             android:layout_marginTop="10dp"
             android:text="@string/abort_task"
             android:textColor="@color/warn"
             android:visibility="gone"
-            app:cornerRadius="12dp"
             app:icon="@drawable/ic_stop"
             app:iconGravity="textStart"
             app:iconTint="@color/warn"
-            app:strokeColor="@color/warn"
-            tools:ignore="HardcodedText" />
+            app:strokeColor="@color/warn" />
 
+        <!-- Command Console -->
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="56dp"
+            android:layout_height="54dp"
             android:layout_marginTop="12dp"
             android:background="@drawable/bg_command"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingStart="16dp"
+            android:paddingStart="14dp"
             android:paddingEnd="6dp">
 
             <EditText
@@ -244,8 +289,7 @@
                 android:inputType="textCapSentences"
                 android:textColor="@color/text"
                 android:textColorHint="@color/text_dim"
-                android:textSize="15sp"
-                tools:ignore="HardcodedText" />
+                android:textSize="14sp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/talkButton"
@@ -254,8 +298,7 @@
                 android:layout_height="48dp"
                 android:contentDescription="@string/talk"
                 app:icon="@drawable/ic_mic"
-                app:iconTint="@color/text_dim"
-                tools:ignore="HardcodedText" />
+                app:iconTint="@color/hud_cyan" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/sendButton"
@@ -263,35 +306,47 @@
                 android:layout_width="46dp"
                 android:layout_height="46dp"
                 android:contentDescription="@string/run_command"
+                app:backgroundTint="@color/accent"
                 app:icon="@drawable/ic_send"
-                tools:ignore="HardcodedText" />
+                app:iconTint="@color/on_accent" />
         </LinearLayout>
 
-        <Button
-            android:id="@+id/routinesButton"
-            style="@style/Widget.Material3.Button.OutlinedButton"
+        <!-- Secondary Navigation Row -->
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/routines" />
+            android:layout_marginTop="12dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/historyButton"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center_horizontal"
-            android:text="@string/task_history"
-            tools:ignore="HardcodedText" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/routinesButton"
+                style="@style/Jarvis.SecondaryButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/routines" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/historyButton"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:minHeight="@dimen/hud_touch_min"
+                android:text="@string/task_history"
+                android:textColor="@color/hud_cyan_bright" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/wakeExample"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:gravity="center"
-            tools:text="Try “Hey Jarvis, text Mum I’m on my way”"
             android:textColor="@color/text_dim"
             android:textSize="12sp"
-            tools:ignore="HardcodedText" />
+            tools:text="Try “Hey Jarvis, text Mum I’m on my way”" />
     </LinearLayout>
 </ScrollView>
