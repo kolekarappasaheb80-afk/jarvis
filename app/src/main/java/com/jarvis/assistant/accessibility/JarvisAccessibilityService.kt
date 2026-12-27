@@ -49,7 +49,13 @@ class JarvisAccessibilityService : AccessibilityService() {
     private val lockWatcher = object : android.content.BroadcastReceiver() {
         override fun onReceive(context: android.content.Context, intent: Intent) {
             // The keyguard may lock a few seconds after the screen goes off, so the bubble waits for an unlock.
-            bubble.awaitingUnlock = intent.action == Intent.ACTION_SCREEN_OFF
+            if (intent.action == Intent.ACTION_SCREEN_OFF) {
+                bubble.awaitingUnlock = true
+                snapshot = null
+                review = null
+            } else {
+                bubble.awaitingUnlock = false
+            }
             bubble.refresh()
         }
     }
@@ -74,18 +80,26 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         // A new screen or app: the bubble hides inside Jarvis and shows elsewhere.
-        if ((event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || event?.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED) &&
-            Settings(this).showBubble) {
+        val type = event?.eventType ?: return
+        if ((type == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED || type == AccessibilityEvent.TYPE_WINDOWS_CHANGED) &&
+            runCatching { Settings(this).showBubble }.getOrDefault(false)) {
             val app = foregroundApp()
             if (app != null && app != bubble.foreground) { bubble.foreground = app; bubble.refresh() }
         }
         val pending = review ?: return
-        if (event?.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED &&
-            event.windowId == pending.node.windowId && event.source == pending.node) pending.clicked.countDown()
+        if (type == AccessibilityEvent.TYPE_VIEW_CLICKED) {
+            val matched = runCatching {
+                event.windowId == pending.node.windowId && event.source == pending.node
+            }.getOrDefault(false)
+            if (matched) pending.clicked.countDown()
+        }
     }
+
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        snapshot = null
+        review = null
         runCatching { island.hide() }
         runCatching { bubble.hide() }
         runCatching { getSharedPreferences("jarvis", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(bubbleSetting) }
@@ -103,7 +117,8 @@ class JarvisAccessibilityService : AccessibilityService() {
     // ---- Observation ----
 
     private fun requireUnlocked() {
-        check(!getSystemService(KeyguardManager::class.java).isKeyguardLocked) { "Unlock the device to continue." }
+        val km = getSystemService(KeyguardManager::class.java)
+        check(km == null || !km.isKeyguardLocked) { "Unlock the device to continue." }
     }
 
     fun readScreen(maxElements: Int = 300): ScreenSnapshot {
@@ -115,14 +130,15 @@ class JarvisAccessibilityService : AccessibilityService() {
         requireUnlocked()
         val seen = snapshot ?: error("Read the screen again.")
         val node = seen.elements[id] ?: error("Element unavailable.")
-        check(node.refresh() && node.isVisibleToUser) { "The screen changed. Use the new screen list." }
+        val freshAndVisible = runCatching { node.refresh() && node.isVisibleToUser }.getOrDefault(false)
+        check(freshAndVisible) { "The screen changed. Use the new screen list." }
         return node
     }
 
     /** The text or description of element [id] on the last screen read ("" if unknown). */
     fun labelOf(id: Int): String {
         val n = snapshot?.elements?.get(id) ?: return ""
-        return (n.text ?: n.contentDescription)?.toString().orEmpty()
+        return runCatching { (n.text ?: n.contentDescription)?.toString() }.getOrNull().orEmpty()
     }
 
     /** Screenshot as JPEG, scaled so its width is at most [maxWidth]. Returns bytes and the scale used. */
@@ -130,33 +146,86 @@ class JarvisAccessibilityService : AccessibilityService() {
     fun screenshot(maxWidth: Int = 720): Pair<ByteArray, Float> {
         requireUnlocked()
         check(Settings(this).allowScreenshots) { "Screenshots are turned off in Settings." }
+        val targetMaxWidth = maxWidth.coerceAtLeast(1)
         val latch = CountDownLatch(1)
         var result: Pair<ByteArray, Float>? = null
         var error: String? = null
         // The whole display, like the element list, so dialogs and the keyboard are in the picture too.
-        takeScreenshot(android.view.Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
-            override fun onSuccess(shot: ScreenshotResult) {
-                val hw = Bitmap.wrapHardwareBuffer(shot.hardwareBuffer, shot.colorSpace)
-                val full = hw?.copy(Bitmap.Config.ARGB_8888, false)
-                shot.hardwareBuffer.close()
-                if (full == null) { error = "could not decode screenshot"; latch.countDown(); return }
-                val scale = (maxWidth.toFloat() / full.width).coerceAtMost(1f)
-                val scaled = Bitmap.createScaledBitmap(full, (full.width * scale).toInt(), (full.height * scale).toInt(), true)
-                val bytes = ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 70, it) }.toByteArray()
-                result = bytes to scale
-                latch.countDown()
-            }
+        try {
+            takeScreenshot(android.view.Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
+                override fun onSuccess(shot: ScreenshotResult) {
+                    var hw: Bitmap? = null
+                    var full: Bitmap? = null
+                    var scaled: Bitmap? = null
+                    try {
+                        hw = Bitmap.wrapHardwareBuffer(shot.hardwareBuffer, shot.colorSpace)
+                        full = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                        if (full == null || full.width <= 0 || full.height <= 0) {
+                            error = "could not decode screenshot"
+                            return
+                        }
+                        val scale = (targetMaxWidth.toFloat() / full.width).coerceAtMost(1f)
+                        val w = (full.width * scale).toInt().coerceAtLeast(1)
+                        val h = (full.height * scale).toInt().coerceAtLeast(1)
+                        scaled = Bitmap.createScaledBitmap(full, w, h, true)
+                        val bytes = ByteArrayOutputStream().also { scaled.compress(Bitmap.CompressFormat.JPEG, 70, it) }.toByteArray()
+                        result = bytes to scale
+                    } catch (t: Throwable) {
+                        error = "screenshot processing failed: ${t.message ?: t.javaClass.simpleName}"
+                    } finally {
+                        if (scaled != null && scaled !== full && !scaled.isRecycled) scaled.recycle()
+                        if (full != null && !full.isRecycled) full.recycle()
+                        if (hw != null && !hw.isRecycled) hw.recycle()
+                        runCatching { shot.hardwareBuffer.close() }
+                        latch.countDown()
+                    }
+                }
 
-            override fun onFailure(errorCode: Int) {
-                error = "screenshot failed (code $errorCode)"
-                latch.countDown()
-            }
-        })
-        latch.await(5, TimeUnit.SECONDS)
-        return result ?: throw IllegalStateException(error ?: "screenshot timed out")
+                override fun onFailure(errorCode: Int) {
+                    error = "screenshot failed (code $errorCode)"
+                    latch.countDown()
+                }
+            })
+        } catch (e: RuntimeException) {
+            throw IllegalStateException("screenshot unavailable: ${e.message}", e)
+        }
+        val completed = try {
+            latch.await(5, TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            throw IllegalStateException("screenshot interrupted")
+        }
+        return result ?: throw IllegalStateException(if (!completed) "screenshot timed out" else (error ?: "screenshot failed"))
     }
 
     // ---- Actions ----
+
+    private fun findAncestor(start: AccessibilityNodeInfo?, predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
+        var current = start
+        var hops = 0
+        while (current != null && hops < MAX_PARENT_HOPS) {
+            if (runCatching { predicate(current) }.getOrDefault(false)) return current
+            current = runCatching { current.parent }.getOrNull()
+            hops++
+        }
+        return null
+    }
+
+    private fun clampX(x: Float): Float {
+        val w = resources.displayMetrics.widthPixels
+        return if (w > 1) x.coerceIn(1f, (w - 1).toFloat()) else x.coerceAtLeast(0f)
+    }
+
+    private fun clampY(y: Float): Float {
+        val h = resources.displayMetrics.heightPixels
+        return if (h > 1) y.coerceIn(1f, (h - 1).toFloat()) else y.coerceAtLeast(0f)
+    }
+
+    private fun boundsOf(node: AccessibilityNodeInfo): Rect? {
+        val r = Rect()
+        if (runCatching { node.getBoundsInScreen(r) }.isFailure || r.isEmpty) return null
+        return r
+    }
 
     /**
      * Taps element [id]. A control that sends, calls, pays or deletes is only tapped when [confirmed] (the person said
@@ -164,30 +233,51 @@ class JarvisAccessibilityService : AccessibilityService() {
      */
     fun tap(id: Int, canAct: () -> Boolean, confirmed: Boolean = false): String {
         val node = element(id)
-        val label = node.text?.toString()?.ifBlank { null } ?: node.contentDescription?.toString().orEmpty()
+        val label = runCatching {
+            node.text?.toString()?.ifBlank { null } ?: node.contentDescription?.toString()
+        }.getOrNull().orEmpty()
         if (!canAct()) return "Task stopped."
-        if (node.isEditable) {
-            return if (node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) || node.performAction(AccessibilityNodeInfo.ACTION_CLICK))
-                "Tapped text field." else "Could not focus field."
+        if (runCatching { node.isEditable }.getOrDefault(false)) {
+            val focused = runCatching {
+                node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) || node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
+            }.getOrDefault(false)
+            return if (focused) "Tapped text field." else "Could not focus field."
         }
         if (SensitiveActions.needsConfirmation(label) && !confirmed) return waitForUserTap(node, label, canAct)
         // Lists often make the row clickable, not the text inside it.
-        var target: AccessibilityNodeInfo? = node
-        while (target != null && !target.isClickable) target = target.parent
-        if (target != null && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "Tapped [$id]."
-        val b = Rect().also { node.getBoundsInScreen(it) }
+        val target = findAncestor(node) { it.isClickable }
+        if (target != null && runCatching { target.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)) {
+            return "Tapped [$id]."
+        }
+        val b = boundsOf(node) ?: return "Tap on [$id] failed."
         return if (tapAt(b.exactCenterX(), b.exactCenterY())) "Tapped [$id]." else "Tap on [$id] failed."
     }
 
     /** A plain tap at a screen point, for controls that ignore the accessibility click. */
-    private fun tapAt(x: Float, y: Float): Boolean = gesture(Path().apply { moveTo(x, y); lineTo(x + 1, y + 1) }, 60)
+    private fun tapAt(x: Float, y: Float): Boolean {
+        if (!x.isFinite() || !y.isFinite()) return false
+        val sx = clampX(x)
+        val sy = clampY(y)
+        val ex = clampX(sx + 1f)
+        val ey = clampY(sy + 1f)
+        return gesture(Path().apply { moveTo(sx, sy); lineTo(ex, ey) }, 60)
+    }
 
     /** The label of the smallest listed element under the point (x, y), for checking what a tap there would press. */
     fun labelAt(x: Float, y: Float): String {
+        if (!x.isFinite() || !y.isFinite()) return ""
         val r = Rect()
-        val hit = snapshot?.elements?.values?.filter { n -> n.getBoundsInScreen(r); r.contains(x.toInt(), y.toInt()) }
-            ?.minByOrNull { n -> n.getBoundsInScreen(r); r.width().toLong() * r.height() } ?: return ""
-        return (hit.text ?: hit.contentDescription)?.toString().orEmpty()
+        val hit = snapshot?.elements?.values?.filter { n ->
+            runCatching {
+                n.isVisibleToUser && run { n.getBoundsInScreen(r); !r.isEmpty && r.contains(x.toInt(), y.toInt()) }
+            }.getOrDefault(false)
+        }?.minByOrNull { n ->
+            runCatching {
+                n.getBoundsInScreen(r)
+                r.width().toLong() * r.height()
+            }.getOrDefault(Long.MAX_VALUE)
+        } ?: return ""
+        return runCatching { (hit.text ?: hit.contentDescription)?.toString() }.getOrNull().orEmpty()
     }
 
     /** Taps the screen point (x, y), for things the element list doesn't show (seen in a screenshot). */
@@ -195,35 +285,58 @@ class JarvisAccessibilityService : AccessibilityService() {
 
     fun longPress(id: Int): String {
         val node = element(id)
-        var target: AccessibilityNodeInfo? = node
-        while (target != null && !target.isLongClickable) target = target.parent
-        if (target != null && target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) return "Long-pressed [$id]."
-        val b = Rect().also { node.getBoundsInScreen(it) }
-        return if (gesture(Path().apply { moveTo(b.exactCenterX(), b.exactCenterY()); lineTo(b.exactCenterX() + 1, b.exactCenterY() + 1) }, 800))
+        val target = findAncestor(node) { it.isLongClickable }
+        if (target != null && runCatching { target.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK) }.getOrDefault(false)) {
+            return "Long-pressed [$id]."
+        }
+        val b = boundsOf(node) ?: return "Long press failed."
+        val sx = clampX(b.exactCenterX())
+        val sy = clampY(b.exactCenterY())
+        return if (gesture(Path().apply { moveTo(sx, sy); lineTo(clampX(sx + 1f), clampY(sy + 1f)) }, 800))
             "Long-pressed [$id]." else "Long press failed."
     }
 
-    fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Boolean =
-        gesture(Path().apply { moveTo(x1, y1); lineTo(x2, y2) }, durationMs)
+    fun swipe(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Boolean {
+        if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) return false
+        return gesture(Path().apply {
+            moveTo(clampX(x1), clampY(y1))
+            lineTo(clampX(x2), clampY(y2))
+        }, durationMs)
+    }
 
     private fun gesture(path: Path, durationMs: Long): Boolean {
         requireUnlocked()
+        val safeDuration = durationMs.coerceIn(1L, 60_000L)
         val latch = CountDownLatch(1)
         var ok = false
-        val desc = GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, durationMs)).build()
-        val dispatched = dispatchGesture(desc, object : GestureResultCallback() {
-            override fun onCompleted(gestureDescription: GestureDescription?) { ok = true; latch.countDown() }
-            override fun onCancelled(gestureDescription: GestureDescription?) { latch.countDown() }
-        }, null)
+        val desc = try {
+            GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, safeDuration))
+                .build()
+        } catch (_: IllegalArgumentException) {
+            return false
+        }
+        val dispatched = try {
+            dispatchGesture(desc, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) { ok = true; latch.countDown() }
+                override fun onCancelled(gestureDescription: GestureDescription?) { latch.countDown() }
+            }, null)
+        } catch (_: RuntimeException) {
+            return false
+        }
         if (!dispatched) return false
-        latch.await(durationMs + 3000, TimeUnit.MILLISECONDS)
-        return ok
+        return try {
+            latch.await(safeDuration + 3000, TimeUnit.MILLISECONDS) && ok
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
     }
 
     /** The person performs the final click. A matching event resumes observation exactly once. */
     private fun waitForUserTap(node: AccessibilityNodeInfo, label: String, canAct: () -> Boolean): String {
-        var target = node
-        while (!target.isClickable) target = target.parent ?: return SensitiveActions.MANUAL
+        val target = findAncestor(node) { it.isClickable } ?: return SensitiveActions.MANUAL
+        val nodeWindowId = runCatching { node.windowId }.getOrNull() ?: return SensitiveActions.MANUAL
         val pending = ReviewedClick(target)
         review = pending
         try {
@@ -234,21 +347,38 @@ class JarvisAccessibilityService : AccessibilityService() {
             val end = SystemClock.elapsedRealtime() + 30_000
             while (canAct() && SystemClock.elapsedRealtime() < end) {
                 requireUnlocked()
-                if (pending.clicked.await(150, TimeUnit.MILLISECONDS)) return "Tapped by you."
-                if (rootInActiveWindow?.windowId != node.windowId) break
+                val clicked = try {
+                    pending.clicked.await(150, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return SensitiveActions.MANUAL
+                }
+                if (clicked) return "Tapped by you."
+                val activeWindowId = runCatching { rootInActiveWindow?.windowId }.getOrNull()
+                if (activeWindowId != null && activeWindowId != nodeWindowId) break
             }
             return SensitiveActions.MANUAL
         } finally {
-            review = null
+            if (review === pending) review = null
         }
     }
 
     fun tapVideoResult(id: Int, title: String): String {
         val node = element(id)
-        val item = ScreenItem(id, (node.contentDescription ?: node.text)?.toString().orEmpty(), node.isClickable)
-        check(node.packageName == YouTubeAction.packageName && YouTubeAction.pickResult(listOf(item)) == item &&
+        val pkg = runCatching { node.packageName?.toString() }.getOrNull()
+        val label = runCatching { (node.contentDescription ?: node.text)?.toString() }.getOrNull().orEmpty()
+        val clickable = runCatching { node.isClickable }.getOrDefault(false)
+        val item = ScreenItem(id, label, clickable)
+        check(pkg == YouTubeAction.packageName && YouTubeAction.pickResult(listOf(item)) == item &&
             YouTubeAction.titleOf(item) == title) { "Video result changed." }
-        return if (node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) "Tapped video." else "Tap failed."
+        if (runCatching { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)) {
+            return "Tapped video."
+        }
+        val parent = findAncestor(node) { it.isClickable }
+        if (parent != null && runCatching { parent.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)) {
+            return "Tapped video."
+        }
+        return "Tap failed."
     }
 
     /**
@@ -256,47 +386,67 @@ class JarvisAccessibilityService : AccessibilityService() {
      * in a chat, Enter can send the message, which needs the person's confirmation like the Send button.
      */
     fun typeText(id: Int?, text: String, submit: Boolean, confirmed: Boolean = false): String {
-        val target = id ?: readScreen().elements.entries.firstOrNull { it.value.isFocused && it.value.isEditable }?.key
-            ?: findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let { focused -> snapshot?.elements?.entries?.firstOrNull { it.value == focused }?.key }
-            ?: error("No text field is focused. Tap the field first, or pass its element_id.")
-        val node = element(target)
-        check(node.isEditable) { "Element [$target] is not a text field." }
-        if (!node.isFocused) node.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val node: AccessibilityNodeInfo = if (id != null) {
+            element(id)
+        } else {
+            val fromSnapshot = readScreen().elements.values.firstOrNull {
+                runCatching { it.isFocused && it.isEditable && it.refresh() && it.isVisibleToUser }.getOrDefault(false)
+            }
+            val fromFocus = fromSnapshot ?: runCatching { findFocus(AccessibilityNodeInfo.FOCUS_INPUT) }.getOrNull()?.takeIf {
+                runCatching { it.isEditable && !it.isPassword && it.refresh() && it.isVisibleToUser }.getOrDefault(false)
+            }
+            fromFocus ?: error("No text field is focused. Tap the field first, or pass its element_id.")
+        }
+        val labelId = id?.let { "[$it]" } ?: "focused field"
+        check(runCatching { node.isEditable }.getOrDefault(false)) { "Element $labelId is not a text field." }
+        val wasFocused = runCatching { node.isFocused }.getOrDefault(false)
+        if (!wasFocused) runCatching { node.performAction(AccessibilityNodeInfo.ACTION_FOCUS) }
         val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text) }
-        if (!node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)) return "Could not type into that element (is it a text field?)."
+        var typed = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) }.getOrDefault(false)
+        if (!typed && !wasFocused) {
+            // Some Compose/WebView inputs ignore SET_TEXT until tapped to activate input focus.
+            if (runCatching { node.performAction(AccessibilityNodeInfo.ACTION_CLICK) }.getOrDefault(false)) {
+                try { Thread.sleep(100) } catch (_: InterruptedException) { Thread.currentThread().interrupt(); return "Task stopped." }
+                runCatching { node.refresh() }
+                typed = runCatching { node.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args) }.getOrDefault(false)
+            }
+        }
+        if (!typed) return "Could not type into that element (is it a text field?)."
         if (!submit) return "Typed text."
         if (!confirmed && !SensitiveActions.isSearchField(node)) {
             return "Typed text. Enter was not pressed because this may send it; tap the search or send button instead."
         }
         val entered = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id)
+            runCatching { node.performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id) }.getOrDefault(false)
         return if (entered) "Typed text and pressed enter." else "Typed text, but could not press enter; tap the search button instead."
     }
 
     fun scroll(id: Int?, direction: String): String {
+        val dir = direction.trim().lowercase()
+        if (dir !in VALID_SCROLL_DIRECTIONS) return "Unknown scroll direction '$direction'."
+        val action = if (dir == "down" || dir == "right") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         if (id != null) {
-            var target: AccessibilityNodeInfo? = element(id)
-            while (target != null && !target.isScrollable) target = target.parent
-            val action = if (direction == "down" || direction == "right") AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-            else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-            if (target != null && target.performAction(action)) return "Scrolled $direction."
+            val target = findAncestor(element(id)) { it.isScrollable }
+            if (target != null && runCatching { target.performAction(action) }.getOrDefault(false)) return "Scrolled $dir."
         }
-        val scrollable = readScreen().elements.values.firstOrNull { it.isScrollable }
-        val action = if (direction in setOf("down", "right")) AccessibilityNodeInfo.ACTION_SCROLL_FORWARD else AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-        if (scrollable?.performAction(action) == true) return "Scrolled $direction."
+        val scrollable = readScreen().elements.values.firstOrNull {
+            runCatching { it.isScrollable && it.isVisibleToUser }.getOrDefault(false)
+        }
+        if (scrollable != null && runCatching { scrollable.performAction(action) }.getOrDefault(false)) return "Scrolled $dir."
         // Some apps (feeds drawn by their own views) only respond to a finger: swipe in the middle of the screen.
         val m = resources.displayMetrics
         val cx = m.widthPixels / 2f
         val cy = m.heightPixels / 2f
         val dy = m.heightPixels * 0.3f
         val dx = m.widthPixels * 0.35f
-        val ok = when (direction) {
+        val ok = when (dir) {
             "down" -> swipe(cx, cy + dy, cx, cy - dy, 350)
             "up" -> swipe(cx, cy - dy, cx, cy + dy, 350)
             "right" -> swipe(cx + dx, cy, cx - dx, cy, 350)
             else -> swipe(cx - dx, cy, cx + dx, cy, 350)
         }
-        return if (ok) "Swiped to scroll $direction." else "Scroll unavailable."
+        return if (ok) "Swiped to scroll $dir." else "Scroll unavailable."
     }
 
     fun pressKey(key: String): String {
@@ -311,18 +461,23 @@ class JarvisAccessibilityService : AccessibilityService() {
             "lock" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) GLOBAL_ACTION_LOCK_SCREEN else return "Locking by voice needs Android 9 or newer."
             else -> return "Unknown key '$key'."
         }
-        return if (performGlobalAction(action)) "Pressed $key." else "Could not press $key."
+        return if (runCatching { performGlobalAction(action) }.getOrDefault(false)) "Pressed $key." else "Could not press $key."
     }
 
     /** Launches the best-matching installed app by its visible name (or package name). */
     fun openApp(name: String): String {
         requireUnlocked()
+        val q = name.trim().lowercase()
+        if (q.isEmpty()) return "Please specify an app name."
         val pm = packageManager
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = pm.queryIntentActivities(launcher, PackageManager.MATCH_ALL)
-            .map { it.loadLabel(pm).toString() to it.activityInfo.packageName }
+        val apps = runCatching { pm.queryIntentActivities(launcher, PackageManager.MATCH_ALL) }.getOrDefault(emptyList())
+            .mapNotNull { info ->
+                val pkg = info.activityInfo?.packageName ?: return@mapNotNull null
+                val label = runCatching { info.loadLabel(pm).toString() }.getOrNull()?.ifBlank { pkg } ?: pkg
+                label to pkg
+            }
             .distinctBy { it.second }
-        val q = name.trim().lowercase()
         val match = apps.firstOrNull { it.first.lowercase() == q || it.second.lowercase() == q }
             ?: apps.firstOrNull { it.first.lowercase().startsWith(q) }
             ?: apps.firstOrNull { it.first.lowercase().contains(q) || q.contains(it.first.lowercase()) }
@@ -331,8 +486,11 @@ class JarvisAccessibilityService : AccessibilityService() {
         val intent = pm.getLaunchIntentForPackage(match.second)
             ?: return "'${match.first}' has no launch screen."
         // Accessibility services are allowed to start activities from the background.
-        startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))
-        return "Opened ${match.first} (${match.second})."
+        return if (launch(intent.addFlags(Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED))) {
+            "Opened ${match.first} (${match.second})."
+        } else {
+            "Could not open ${match.first}."
+        }
     }
 
     /** Starts [intent] from the background (accessibility services are allowed to). False if nothing can handle it. */
@@ -364,25 +522,39 @@ class JarvisAccessibilityService : AccessibilityService() {
     }
 
     /** Waits until [packageName] is the app in front, up to [timeoutMs]. Must not be called on the main thread. */
-    fun waitForForeground(packageName: String, timeoutMs: Long): Boolean {
-        val deadline = SystemClock.elapsedRealtime() + timeoutMs
-        while (SystemClock.elapsedRealtime() < deadline) {
-            if (rootInActiveWindow?.packageName?.toString() == packageName) return true
-            Thread.sleep(150)
+    fun waitForForeground(packageName: String, timeoutMs: Long, canAct: () -> Boolean = { true }): Boolean {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMs.coerceAtLeast(0L)
+        while (canAct() && SystemClock.elapsedRealtime() < deadline) {
+            val activePkg = runCatching { rootInActiveWindow?.packageName?.toString() }.getOrNull()
+            if (activePkg == packageName || foregroundApp() == packageName) return true
+            try {
+                Thread.sleep(150)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return false
+            }
         }
         return false
     }
 
     /** Taps the visible element whose text or description is [text]. */
     fun tapByText(text: String, canAct: () -> Boolean): String {
+        val query = text.trim()
+        if (query.isEmpty()) return "Choose the control on your phone."
         val seen = readScreen()
-        val matches = seen.elements.filterValues { (it.text ?: it.contentDescription)?.toString().equals(text, ignoreCase = true) }
+        val matches = seen.elements.filterValues { node ->
+            runCatching { (node.text ?: node.contentDescription)?.toString() }.getOrNull()
+                ?.equals(query, ignoreCase = true) == true
+        }
         val id = matches.keys.singleOrNull() ?: return "Choose the control on your phone."
         // The person said "tap <label>" themselves, which is their confirmation even for Send.
         return tap(id, canAct, confirmed = true)
     }
 
     companion object {
+        private const val MAX_PARENT_HOPS = 20
+        private val VALID_SCROLL_DIRECTIONS = setOf("up", "down", "left", "right")
+
         @Volatile var instance: JarvisAccessibilityService? = null
             private set
     }

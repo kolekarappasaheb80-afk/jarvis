@@ -40,6 +40,8 @@ internal class GuideOverlay(private val service: AccessibilityService) {
                     wm.addView(it, params)
                 } catch (_: WindowManager.BadTokenException) {
                     return@post
+                } catch (_: RuntimeException) {
+                    return@post
                 }
                 layer = it
             }
@@ -77,7 +79,7 @@ internal class GuideOverlay(private val service: AccessibilityService) {
 
     fun hide() {
         main.post {
-            layer?.let { if (it.isAttachedToWindow) wm.removeViewImmediate(it) }
+            layer?.let { if (it.isAttachedToWindow) runCatching { wm.removeViewImmediate(it) } }
             layer = null
             instruction = 0
         }

@@ -31,30 +31,32 @@ internal class SettingsGuide(private val service: JarvisAccessibilityService) {
         var seenSettings = false
         try {
             while (canAct() && JarvisAccessibilityService.instance === service && SystemClock.elapsedRealtime() < deadline) {
-                val foreground = service.rootInActiveWindow?.packageName?.toString()
+                val foreground = runCatching { service.rootInActiveWindow?.packageName?.toString() }.getOrNull()
                 if (seenSettings && foreground != null && foreground != owner) break
                 val screen = if (foreground == owner) ScreenReader.capture(service) else null
                 if (screen?.foregroundPackage != owner) {
                     // Settings briefly loses its active window while opening a subpage or applying a theme.
                     overlay.hide()
                     if (SystemClock.elapsedRealtime() - lastScreen > 3000) break
-                    Thread.sleep(150)
+                    if (!sleepQuietly(150)) break
                     continue
                 }
                 seenSettings = true
                 lastScreen = SystemClock.elapsedRealtime()
-                val nodes = screen.elements.values.filter { it.isEnabled }
+                val nodes = screen.elements.values.filter { runCatching { it.isEnabled }.getOrDefault(false) }
                 val step = when (topic) {
                     GuideTopic.DARK_THEME -> {
-                        val node = nodes.firstOrNull { it.isCheckable && it.named(DARK) } ?: nodes.firstOrNull { it.named(DARK) }
+                        val node = nodes.firstOrNull { runCatching { it.isCheckable }.getOrDefault(false) && it.named(DARK) }
+                            ?: nodes.firstOrNull { it.named(DARK) }
                         Step(if (node == null) R.string.guide_dark_find else R.string.guide_dark, node,
                             service.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                     }
                     GuideTopic.FONT_SIZE -> {
-                        val slider = nodes.firstOrNull { it.rangeInfo != null && it.named(FONT) }
+                        val slider = nodes.firstOrNull { runCatching { it.rangeInfo != null }.getOrDefault(false) && it.named(FONT) }
                         val row = nodes.firstOrNull { it.named(FONT_PAGE) }
+                        val currentFont = slider?.let { runCatching { it.rangeInfo?.current }.getOrNull() }
                         when {
-                            slider != null -> Step(R.string.guide_font_slider, slider, slider.rangeInfo.current)
+                            slider != null -> Step(R.string.guide_font_slider, slider, currentFont)
                             row != null -> Step(R.string.guide_font_page, row)
                             else -> Step(R.string.guide_font_find)
                         }
@@ -64,8 +66,11 @@ internal class SettingsGuide(private val service: JarvisAccessibilityService) {
                 if (step.value != null) {
                     if (initial == null) initial = step.value else if (initial != step.value) return R.string.guide_changed
                 }
-                overlay.show(step.node?.let { Rect().also(it::getBoundsInScreen) }, step.instruction)
-                Thread.sleep(350)
+                val targetBounds = step.node?.let { node ->
+                    Rect().takeIf { rect -> runCatching { node.getBoundsInScreen(rect) }.isSuccess && !rect.isEmpty }
+                }
+                overlay.show(targetBounds, step.instruction)
+                if (!sleepQuietly(350)) break
             }
             return R.string.guide_ended
         } finally {
@@ -73,23 +78,40 @@ internal class SettingsGuide(private val service: JarvisAccessibilityService) {
         }
     }
 
+    private fun sleepQuietly(ms: Long): Boolean = try {
+        Thread.sleep(ms)
+        true
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        false
+    }
+
     private fun notificationStep(nodes: List<AccessibilityNodeInfo>): Step {
         val label = nodes.firstOrNull {
-            val text = it.text?.toString()?.lowercase(Locale.ROOT).orEmpty()
-            it.viewIdResourceName?.endsWith(":id/switch_text") == true ||
+            val text = runCatching { it.text?.toString()?.lowercase(Locale.ROOT) }.getOrNull().orEmpty()
+            val id = runCatching { it.viewIdResourceName }.getOrNull()
+            id?.endsWith(":id/switch_text") == true ||
                 (text.startsWith("all ") && text.endsWith(" notifications")) || text == "allow notifications"
         }
         // Match the master switch in the same row. Individual notification channels can also have switches.
-        val row = label?.parent?.let { Rect().also(it::getBoundsInScreen) }
+        val row = runCatching { label?.parent }.getOrNull()?.let { parent ->
+            Rect().takeIf { rect -> runCatching { parent.getBoundsInScreen(rect) }.isSuccess && !rect.isEmpty }
+        }
         val toggle = nodes.singleOrNull {
-            it.isCheckable && row != null && row.contains(Rect().also(it::getBoundsInScreen))
+            runCatching { it.isCheckable }.getOrDefault(false) && row != null &&
+                runCatching {
+                    val b = Rect()
+                    it.getBoundsInScreen(b)
+                    !b.isEmpty && row.contains(b)
+                }.getOrDefault(false)
         }
         return if (toggle == null) Step(R.string.guide_notifications_find)
-        else Step(R.string.guide_notifications, toggle, toggle.isChecked)
+        else Step(R.string.guide_notifications, toggle, runCatching { toggle.isChecked }.getOrNull())
     }
 
-    private fun AccessibilityNodeInfo.named(labels: Set<String>) =
+    private fun AccessibilityNodeInfo.named(labels: Set<String>) = runCatching {
         listOf(text, contentDescription).any { it?.toString()?.trim()?.lowercase(Locale.ROOT) in labels }
+    }.getOrDefault(false)
 
     companion object {
         private val DARK = setOf("dark theme", "dark mode", "गहरे रंग वाली थीम", "डार्क थीम", "डार्क मोड")

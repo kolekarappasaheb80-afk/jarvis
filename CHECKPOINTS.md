@@ -70,7 +70,7 @@ Target Device: Samsung Galaxy Tab A 8.0 (2019), SM-T295 — Android 11 (API 30),
 | Phase 11 | Greeting and voice playback | Completed & pushed (`91d5dde`) — structural checks passed; Gradle pending (Maven Central 429) |
 | Phase 12 | Low-RAM optimisation | Completed & pushed (`4185b43`) — structural checks passed; Gradle pending (Maven Central 429) |
 | Phase 13 | ARM compatibility and model safeguards | Completed & pushed (`9bd75b7`) — `EmbeddedRuntime` 2 GB LLM guard, `ModelDownloader` storage margin + timeouts + temp cleanup, `docs/ARM_COMPATIBILITY.md` |
-| Phase 14 | Accessibility automation reliability | In progress |
+| Phase 14 | Accessibility automation reliability | Completed (pending commit hash below) — `:app:compileDebugKotlin` & unit-test compile passed; 31/31 non-Robolectric tests passed; 19 Robolectric tests blocked by Maven Central HTTP 429 (`android-all-instrumented-15-robolectric-12650502-i7.jar`); physical SM-T295 test pending |
 | Phase 15 | Automation safety and privacy | Pending |
 | Phase 16 | Unit tests and compilation | Pending |
 | Phase 17 | Regression and feature verification | Pending |
@@ -78,3 +78,26 @@ Target Device: Samsung Galaxy Tab A 8.0 (2019), SM-T295 — Android 11 (API 30),
 | Phase 19 | APK compatibility and final technical inspection | Pending |
 | Phase 20 | Final APK packaging and GitHub verification | Pending |
 | Phase 21 | Final documentation and handover | Pending |
+
+## Phase 14 Notes — Accessibility Automation Reliability (2026-12-27)
+
+- **Changes**:
+  - `ScreenReader.kt`: fallback to `rootInActiveWindow` when `service.windows` is empty/throws; safe node reads; skip empty (`bounds.isEmpty`) nodes; bound total visited nodes (`MAX_INSPECTED`) during `walk()`; fail closed on `SecurityException` in `containsSensitiveContent()`; added `capturedAtMs` to `ScreenSnapshot`.
+  - `JarvisAccessibilityService.kt`: clear stale `snapshot`/`review` on `ACTION_SCREEN_OFF` and `onDestroy()`; guard `onAccessibilityEvent`, `requireUnlocked`, `element`, `labelOf`, `labelAt`, `tapByText`, `waitForForeground`, `tapVideoResult`, and `openApp`; recycle `hw`/`full`/`scaled` bitmaps + `try/finally` close `hardwareBuffer` in `screenshot()`; cap ancestor traversal (`MAX_PARENT_HOPS = 20`); clamp gesture coordinates and validate finite coords/duration/scroll directions; retry `ACTION_SET_TEXT` once after `ACTION_CLICK` for unfocused fields; handle `InterruptedException` cleanly across waits.
+  - `GuideOverlay.kt` & `SettingsGuide.kt`: guard detached window `addView`/`removeViewImmediate`, stale node reads, `rangeInfo?.current`, and `InterruptedException`.
+  - `PhoneAgent.kt`: verify live `JarvisAccessibilityService.instance` per action; validate JSON coords/text; classify failed tool outputs with `isError = true`; record only successful non-blocked actions in `actionLog`; use `sleepCancellable` and `safeObserve` in error recovery.
+  - `router/FastActionExecutor.kt`: fix `FastCommand.Scroll` success check (`Scrolled`/`Swiped` instead of `!contains("failed")` which missed `"Scroll unavailable."`); pass `canAct` and guard stale reads in `waitForResult`.
+  - `agent/FastCommandRouter.kt`: check actual return values of `pressKey`/`scroll` instead of assuming success; delegate screenshot to `pressKey("screenshot")` (API 28+).
+  - Added `app/src/test/java/com/jarvis/assistant/accessibility/ScreenReaderReliabilityTest.kt` (5 Robolectric tests).
+- **Compilation**:
+  - `./gradlew :app:compileDebugKotlin --no-daemon --stacktrace`: **BUILD SUCCESSFUL** (19 actionable tasks; `sherpa-onnx-1.13.8.aar` downloaded and SHA-256 verified; Phases 4–13 + Phase 14 sources compiled cleanly).
+  - Unit test Kotlin compilation (`:app:compileDebugUnitTestKotlin`): **succeeded**.
+- **Tests executed** (`:app:testDebugUnitTest`):
+  - `agent.SensitiveActionsTest`: 5/5 passed
+  - `apps.YouTubeActionTest`: 5/5 passed
+  - `router.FastCommandRouterTest`: 21/21 passed
+  - `accessibility.ScreenReaderReliabilityTest`: 0/5 executed (blocked by Maven Central HTTP 429 fetching `org.robolectric:android-all-instrumented:15-robolectric-12650502-i7`)
+  - `agent.FastCommandRouterTest`: 0/7 executed (same Maven Central HTTP 429)
+  - `PrivacyBoundaryTest`: 0/7 executed (same Maven Central HTTP 429)
+- **Not yet verified**: Robolectric tests (blocked by external Maven Central 429) and physical-device testing on SM-T295.
+

@@ -225,40 +225,39 @@ object FastCommandRouter {
 
         return when {
             isBack -> {
-                a11y.pressKey("back")
-                FastCommandResult(true, true, "Went back.")
+                val ok = a11y.pressKey("back").startsWith("Pressed")
+                FastCommandResult(true, ok, if (ok) "Went back." else "Could not go back.")
             }
             isHome -> {
-                a11y.pressKey("home")
-                FastCommandResult(true, true, "Going home.")
+                val ok = a11y.pressKey("home").startsWith("Pressed")
+                FastCommandResult(true, ok, if (ok) "Going home." else "Could not go home.")
             }
             isRecents -> {
-                a11y.pressKey("recents")
-                FastCommandResult(true, true, "Showing recent apps.")
+                val ok = a11y.pressKey("recents").startsWith("Pressed")
+                FastCommandResult(true, ok, if (ok) "Showing recent apps." else "Could not open recent apps.")
             }
             isNotifs -> {
-                a11y.pressKey("notifications")
-                FastCommandResult(true, true, "Opening notifications.")
+                val ok = a11y.pressKey("notifications").startsWith("Pressed")
+                FastCommandResult(true, ok, if (ok) "Opening notifications." else "Could not open notifications.")
             }
             isQuickSettings -> {
-                a11y.pressKey("quick_settings")
-                FastCommandResult(true, true, "Opening quick settings.")
+                val ok = a11y.pressKey("quick_settings").startsWith("Pressed")
+                FastCommandResult(true, ok, if (ok) "Opening quick settings." else "Could not open quick settings.")
             }
             isScrollDown -> {
-                a11y.scroll(null, "down")
-                FastCommandResult(true, true, "Scrolled down.")
+                val msg = a11y.scroll(null, "down")
+                val ok = msg.startsWith("Scrolled") || msg.startsWith("Swiped")
+                FastCommandResult(true, ok, if (ok) "Scrolled down." else "Could not scroll down.")
             }
             isScrollUp -> {
-                a11y.scroll(null, "up")
-                FastCommandResult(true, true, "Scrolled up.")
+                val msg = a11y.scroll(null, "up")
+                val ok = msg.startsWith("Scrolled") || msg.startsWith("Swiped")
+                FastCommandResult(true, ok, if (ok) "Scrolled up." else "Could not scroll up.")
             }
             isScreenshot -> {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    val ok = a11y.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT)
-                    FastCommandResult(true, ok, if (ok) "Screenshot taken." else "Could not take screenshot.")
-                } else {
-                    FastCommandResult(true, false, "Screenshot requires Android 11 or higher.")
-                }
+                val msg = a11y.pressKey("screenshot")
+                val ok = msg.startsWith("Pressed")
+                FastCommandResult(true, ok, if (ok) "Screenshot taken." else msg)
             }
             else -> null
         }

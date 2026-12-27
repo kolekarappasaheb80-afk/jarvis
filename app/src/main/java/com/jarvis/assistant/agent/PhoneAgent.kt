@@ -179,10 +179,12 @@ class PhoneAgent(
                     return Outcome.Done(AgentResult(call.arguments.optBoolean("success", true), call.arguments.optString("summary", "Done.")))
                 }
                 if (host.isCancelled) return Outcome.Done(AgentResult(false, "Okay, I stopped."))
-                val output = execute(a11y, call)
+                val activeService = JarvisAccessibilityService.instance
+                    ?: return Outcome.Done(AgentResult(false, "Phone control stopped responding. Please check that it is still turned on."))
+                val output = execute(activeService, call)
                 if (output.text == SensitiveActions.MANUAL) return Outcome.Done(AgentResult(false, SensitiveActions.MANUAL))
                 results += output
-                actionLog += call.name
+                if (!output.isError && !output.text.startsWith("Blocked:")) actionLog += call.name
             }
             outputs = results + skipped
         }
@@ -197,6 +199,7 @@ class PhoneAgent(
             var settleMs = 900L
             var waitMs = 0L
             var image: ByteArray? = null
+            var failed = false
             val message = when (call.name) {
                 "tap" -> {
                     val id = a.getInt("element_id")
@@ -209,49 +212,95 @@ class PhoneAgent(
                             "with the user in one short question (who and what), then tap again if they say yes."
                     } else {
                         a11y.tap(id, { !host.isCancelled }, confirmed = true).also {
-                            if (sensitive) {
+                            failed = isActionFailure(it)
+                            if (sensitive && !failed) {
                                 userConfirmed = false // each send needs its own yes
                                 host.onIrreversible()
                             }
                         }
                     }
                 }
-                "long_press" -> a11y.longPress(a.getInt("element_id"))
+                "long_press" -> a11y.longPress(a.getInt("element_id")).also { failed = isActionFailure(it) }
                 "tap_point" -> {
                     val x = a.getDouble("x").toFloat()
                     val y = a.getDouble("y").toFloat()
-                    val label = a11y.labelAt(x, y)
-                    // The same rule as tap: a Send, Call or Pay button under the point needs the user's yes first.
-                    if (settings.confirmSensitive && SensitiveActions.needsConfirmation(label) && !userConfirmed) {
+                    if (!x.isFinite() || !y.isFinite()) {
                         settleMs = 0
-                        "Blocked: that point is \"$label\", which would send, call, pay or delete something. First use ask_user to " +
-                            "confirm with the user, then tap again if they say yes."
-                    } else a11y.tapPoint(x, y).also {
-                        if (SensitiveActions.needsConfirmation(label)) { userConfirmed = false; host.onIrreversible() }
+                        failed = true
+                        "Invalid coordinates."
+                    } else {
+                        val label = a11y.labelAt(x, y)
+                        // The same rule as tap: a Send, Call or Pay button under the point needs the user's yes first.
+                        if (settings.confirmSensitive && SensitiveActions.needsConfirmation(label) && !userConfirmed) {
+                            settleMs = 0
+                            "Blocked: that point is \"$label\", which would send, call, pay or delete something. First use ask_user to " +
+                                "confirm with the user, then tap again if they say yes."
+                        } else a11y.tapPoint(x, y).also {
+                            failed = isActionFailure(it)
+                            if (SensitiveActions.needsConfirmation(label) && !failed) { userConfirmed = false; host.onIrreversible() }
+                        }
                     }
                 }
-                "swipe" -> if (a11y.swipe(
-                        a.getDouble("x1").toFloat(), a.getDouble("y1").toFloat(),
-                        a.getDouble("x2").toFloat(), a.getDouble("y2").toFloat(),
-                        a.optLong("duration_ms", 400).coerceIn(50, 3000),
-                    )) "Swiped." else "Swipe failed."
-                "type_text" -> a11y.typeText(a.optIntOrNull("element_id"), a.getString("text"), a.optBoolean("press_enter", false),
-                    confirmed = userConfirmed || !settings.confirmSensitive)
-                "scroll" -> a11y.scroll(a.optIntOrNull("element_id"), a.optString("direction", "down"))
-                "press_key" -> a.getString("key").let {
-                    if (it in setOf("back", "home", "recents", "notifications", "quick_settings")) a11y.pressKey(it)
-                    else "Only back, home, recents, notifications and quick_settings can be pressed."
+                "swipe" -> {
+                    val x1 = a.getDouble("x1").toFloat()
+                    val y1 = a.getDouble("y1").toFloat()
+                    val x2 = a.getDouble("x2").toFloat()
+                    val y2 = a.getDouble("y2").toFloat()
+                    if (!x1.isFinite() || !y1.isFinite() || !x2.isFinite() || !y2.isFinite()) {
+                        settleMs = 0
+                        failed = true
+                        "Invalid swipe coordinates."
+                    } else if (a11y.swipe(x1, y1, x2, y2, a.optLong("duration_ms", 400).coerceIn(50, 3000))) {
+                        "Swiped."
+                    } else {
+                        failed = true
+                        "Swipe failed."
+                    }
                 }
-                "open_app" -> { settleMs = 2500; a11y.openApp(a.getString("name")) }
-                "wait" -> { settleMs = (a.optDouble("seconds", 2.0) * 1000).toLong().coerceIn(0, 15000); "Waited." }
+                "type_text" -> {
+                    if (!a.has("text") || a.isNull("text")) {
+                        settleMs = 0
+                        failed = true
+                        "Missing text to type."
+                    } else {
+                        a11y.typeText(a.optIntOrNull("element_id"), a.getString("text"), a.optBoolean("press_enter", false),
+                            confirmed = userConfirmed || !settings.confirmSensitive).also { failed = isActionFailure(it) }
+                    }
+                }
+                "scroll" -> a11y.scroll(a.optIntOrNull("element_id"), a.optString("direction", "down")).also { failed = isActionFailure(it) }
+                "press_key" -> a.getString("key").let {
+                    if (it in setOf("back", "home", "recents", "notifications", "quick_settings")) {
+                        a11y.pressKey(it).also { res -> failed = isActionFailure(res) }
+                    } else {
+                        settleMs = 0
+                        failed = true
+                        "Only back, home, recents, notifications and quick_settings can be pressed."
+                    }
+                }
+                "open_app" -> {
+                    settleMs = 2500
+                    a11y.openApp(a.getString("name")).also { failed = isActionFailure(it) }
+                }
+                "wait" -> {
+                    val secs = a.optDouble("seconds", 2.0)
+                    settleMs = if (secs.isFinite()) (secs * 1000).toLong().coerceIn(0, 15000) else 2000L
+                    "Waited."
+                }
                 "look_at_screen" -> {
-                    if (!canScreenshot) "Screenshots are not available on this device or are turned off."
-                    else {
+                    if (!canScreenshot) {
+                        failed = true
+                        "Screenshots are not available on this device or are turned off."
+                    } else {
                         settleMs = 0
                         val (jpeg, scale) = a11y.screenshot()
-                        image = jpeg
-                        "Screenshot attached. It is scaled by $scale: to tap something you see in it, divide its " +
-                            "pixel coordinates by $scale and call tap_point with the result."
+                        if (scale <= 0f) {
+                            failed = true
+                            "Screenshot scale unavailable."
+                        } else {
+                            image = jpeg
+                            "Screenshot attached. It is scaled by $scale: to tap something you see in it, divide its " +
+                                "pixel coordinates by $scale and call tap_point with the result."
+                        }
                     }
                 }
                 "ask_user" -> {
@@ -273,20 +322,56 @@ class PhoneAgent(
                 else -> message.substringBefore(" Installed apps include:").substringBefore(" It is scaled")
             })
             val actionMs = android.os.SystemClock.elapsedRealtime() - toolStartedAt
-            if (settleMs > 0) {
+            if (settleMs > 0 && !failed) {
                 val waitStartedAt = android.os.SystemClock.elapsedRealtime()
-                Thread.sleep(settleMs)
+                sleepCancellable(settleMs)
                 waitMs = android.os.SystemClock.elapsedRealtime() - waitStartedAt
             }
-            if (host.isCancelled || message == SensitiveActions.MANUAL) return ToolOutput(call.id, message)
-            val screen = observe(a11y)
-            Log.i(TAG, "tool=${call.name} action=${actionMs}ms wait=${waitMs}ms total=${android.os.SystemClock.elapsedRealtime() - toolStartedAt}ms")
-            ToolOutput(call.id, "$message\n\n$screen", imageJpeg = image)
+            if (host.isCancelled || message == SensitiveActions.MANUAL) return ToolOutput(call.id, message, isError = failed)
+            val screen = safeObserve(a11y)
+            Log.i(TAG, "tool=${call.name} action=${actionMs}ms wait=${waitMs}ms total=${android.os.SystemClock.elapsedRealtime() - toolStartedAt}ms error=$failed")
+            ToolOutput(call.id, "$message\n\n$screen", isError = failed, imageJpeg = image)
         } catch (e: Exception) {
             host.recordStep("Could not finish the ${call.name.replace('_', ' ')} step.")
             Log.w(TAG, "tool ${call.name} failed", e)
-            ToolOutput(call.id, "Failed: ${e.message}\n\n${observe(a11y)}", isError = true)
+            ToolOutput(call.id, "Failed: ${e.message}\n\n${safeObserve(a11y)}", isError = true)
         }
+    }
+
+    private fun isActionFailure(message: String): Boolean =
+        message.startsWith("Tap on [") && message.endsWith("failed.") ||
+            message == "Tap failed." ||
+            message == "Long press failed." ||
+            message == "Swipe failed." ||
+            message == "Scroll unavailable." ||
+            message.startsWith("Could not ") ||
+            message.startsWith("No installed app matches ") ||
+            message.startsWith("Unknown ") ||
+            message.startsWith("Please specify ") ||
+            message.endsWith("has no launch screen.") ||
+            message.startsWith("Invalid ") ||
+            message.startsWith("Missing ") ||
+            message == "Task stopped."
+
+    private fun sleepCancellable(ms: Long) {
+        val end = android.os.SystemClock.elapsedRealtime() + ms
+        while (!host.isCancelled) {
+            val remaining = end - android.os.SystemClock.elapsedRealtime()
+            if (remaining <= 0) return
+            try {
+                Thread.sleep(remaining.coerceAtMost(150L))
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
+        }
+    }
+
+    private fun safeObserve(a11y: JarvisAccessibilityService): String = try {
+        observe(a11y)
+    } catch (e: Exception) {
+        Log.w(TAG, "screen observe failed", e)
+        "${OpenAiCompatibleSession.SCREEN_MARKER} ===\n(Screen unavailable: ${e.message ?: "error"})"
     }
 
     /** Things that change from request to request. They go in the user message so the system prompt stays identical and cacheable. */

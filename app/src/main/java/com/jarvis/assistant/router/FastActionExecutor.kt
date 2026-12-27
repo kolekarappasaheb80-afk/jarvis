@@ -107,7 +107,8 @@ class FastActionExecutor(
         is FastCommand.Press -> press(cmd.key)
         is FastCommand.Scroll -> withPhoneControl { svc ->
             val msg = svc.scroll(null, cmd.direction)
-            Result(true, !msg.contains("failed"), if (msg.contains("failed")) "I couldn't scroll." else "Scrolled ${cmd.direction}.")
+            val ok = msg.startsWith("Scrolled") || msg.startsWith("Swiped")
+            Result(true, ok, if (ok) "Scrolled ${cmd.direction}." else "I couldn't scroll.")
         }
         is FastCommand.Volume -> volume(cmd)
         is FastCommand.Flashlight -> flashlight(cmd)
@@ -407,8 +408,9 @@ class FastActionExecutor(
             return Result(true, false, "I asked YouTube to search for $query, but I couldn't confirm that it opened.")
         }
         recordStep("Opened YouTube.")
-        val pick = waitForResult(svc, YouTubeAction, 8_000)
-            ?: return Result(true, false, "YouTube is showing results for $query, but I couldn't pick a video myself. It's on the screen.")
+        val pick = waitForResult(svc, YouTubeAction, 8_000, canAct)
+            ?: return if (!canAct()) Result(true, false, "Task stopped.")
+            else Result(true, false, "YouTube is showing results for $query, but I couldn't pick a video myself. It's on the screen.")
         recordStep("Found a video in the search results.")
         if (!canAct()) return Result(true, false, "Task stopped.")
         val tapped = svc.tapVideoResult(pick.first, pick.second)
@@ -421,17 +423,29 @@ class FastActionExecutor(
     }
 
     /** Reads the screen every half second until [action] finds a result to tap. Returns the element id and a title. */
-    private fun waitForResult(svc: JarvisAccessibilityService, action: AppAction, timeoutMs: Long): Pair<Int, String>? {
+    private fun waitForResult(
+        svc: JarvisAccessibilityService,
+        action: AppAction,
+        timeoutMs: Long,
+        canAct: () -> Boolean,
+    ): Pair<Int, String>? {
         val deadline = SystemClock.elapsedRealtime() + timeoutMs
-        while (SystemClock.elapsedRealtime() < deadline) {
-            val shot = svc.readScreen(150)
-            if (shot.foregroundPackage == action.packageName) {
+        while (canAct() && SystemClock.elapsedRealtime() < deadline) {
+            val shot = runCatching { svc.readScreen(150) }.getOrNull()
+            if (shot?.foregroundPackage == action.packageName) {
                 val items = shot.elements.map { (id, node) ->
-                    ScreenItem(id, (node.contentDescription ?: node.text)?.toString().orEmpty(), node.isClickable)
+                    val label = runCatching { (node.contentDescription ?: node.text)?.toString() }.getOrNull().orEmpty()
+                    val clickable = runCatching { node.isClickable }.getOrDefault(false)
+                    ScreenItem(id, label, clickable)
                 }
                 action.pickResult(items)?.let { return it.id to action.titleOf(it) }
             }
-            Thread.sleep(500)
+            try {
+                Thread.sleep(500)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return null
+            }
         }
         return null
     }
