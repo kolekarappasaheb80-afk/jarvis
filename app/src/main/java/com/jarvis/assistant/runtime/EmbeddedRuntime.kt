@@ -75,7 +75,8 @@ class EmbeddedRuntime private constructor(context: Context) {
 
     fun binary(): File? = File(app.applicationInfo.nativeLibraryDir, RuntimeConfig.BINARY).takeIf { it.isFile }
 
-    fun isSupported(): Boolean = binary() != null
+    fun isSupported(): Boolean =
+        binary() != null && com.jarvis.assistant.util.DeviceProfile.allowLocalLlm(app)
 
     fun modelFile(): File = File(File(app.filesDir, "models"), RuntimeConfig.MODEL_FILE)
 
@@ -94,10 +95,14 @@ class EmbeddedRuntime private constructor(context: Context) {
 
     /**
      * Downloads the model if it is missing. Returns at once; progress arrives through [onStatus]. Does nothing if a
-     * download is already running, the model is present, or there is no usable connection. On mobile data it waits
-     * for [allowMobileData] (the user's choice) because the file is about 1 GB.
+     * download is already running, the model is present, the device has too little RAM, or there is no usable
+     * connection. On mobile data it waits for [allowMobileData] (the user's choice) because the file is about 1 GB.
      */
     fun startDownloadIfNeeded(allowMobileData: Boolean) {
+        if (!com.jarvis.assistant.util.DeviceProfile.allowLocalLlm(app)) {
+            set(Status(Phase.NO_BINARY, "On-device LLM disabled on low-RAM (2 GB) devices. Use an online model; offline commands and wake word still work."))
+            return
+        }
         if (hasModel()) { if (status.phase == Phase.NO_MODEL) set(Status(Phase.STOPPED)); return }
         if (!Connectivity.isOnline(app)) { set(Status(Phase.NO_MODEL, "Connect to the internet to download the on-device model.")); return }
         if (!allowMobileData && Connectivity.isMetered(app)) {

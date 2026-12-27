@@ -13,15 +13,22 @@ import java.io.InputStream
 /** Downloads and unpacks the on-device voice models. */
 object ModelDownloader {
 
+    private val http: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(60, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+    }
+
     /** The "Hey Jarvis" keyword model: a 17 MB download, of which only ~5 MB of int8 files are kept. */
     fun downloadWakeWord(context: Context, progress: (Int) -> Unit) {
-        download(context, WakeModel.URL, WakeModel.dir(context), progress, ::openTarBz2)
+        download(context, WakeModel.URL, WakeModel.dir(context), progress, ::openTarBz2, estimatedBytes = 60L * 1024 * 1024)
         prune(WakeModel.dir(context), WakeModel.KEEP_FILES)
     }
 
     /** Offline speech recognition for commands (57 MB download). */
     fun downloadSpeech(context: Context, progress: (Int) -> Unit) {
-        download(context, SpeechModel.URL, SpeechModel.dir(context), progress, ::openTarBz2)
+        download(context, SpeechModel.URL, SpeechModel.dir(context), progress, ::openTarBz2, estimatedBytes = 160L * 1024 * 1024)
         prune(SpeechModel.dir(context), SpeechModel.KEEP_FILES)
     }
 
@@ -31,7 +38,7 @@ object ModelDownloader {
 
     /** The ~100 MB Kokoro voice. */
     fun downloadKokoro(context: Context, progress: (Int) -> Unit) =
-        download(context, Kokoro.MODEL_URL, Kokoro.modelDir(context), progress, ::openTarBz2)
+        download(context, Kokoro.MODEL_URL, Kokoro.modelDir(context), progress, ::openTarBz2, estimatedBytes = 320L * 1024 * 1024)
 
     private fun download(
         context: Context,
@@ -39,30 +46,43 @@ object ModelDownloader {
         target: File,
         progress: (Int) -> Unit,
         open: (InputStream) -> ArchiveInputStream<*>,
+        estimatedBytes: Long,
     ) {
+        val available = com.jarvis.assistant.util.DeviceProfile.availableStorageBytes(target)
+        if (!com.jarvis.assistant.util.DeviceProfile.hasEnoughStorage(available, estimatedBytes)) {
+            val needMb = (estimatedBytes + com.jarvis.assistant.util.DeviceProfile.STORAGE_SAFETY_MARGIN_BYTES) / (1024 * 1024)
+            throw IOException("Not enough free storage (need roughly ${needMb} MB free to download and unpack safely).")
+        }
         val tmp = File(context.cacheDir, target.name + ".download")
-        OkHttpClient().newCall(Request.Builder().url(url).build()).execute().use { resp ->
-            if (!resp.isSuccessful) throw IOException("Download failed: HTTP ${resp.code}")
-            val body = resp.body ?: throw IOException("Empty download")
-            val total = body.contentLength()
-            body.byteStream().use { input ->
-                tmp.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    var done = 0L
-                    var last = -1
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        out.write(buf, 0, n)
-                        done += n
-                        // The last 10% of the bar covers unpacking.
-                        val pct = if (total > 0) (done * 90 / total).toInt() else 0
-                        if (pct != last) { last = pct; progress(pct) }
+        try {
+            http.newCall(Request.Builder().url(url).build()).execute().use { resp ->
+                if (!resp.isSuccessful) throw IOException("Download failed: HTTP ${resp.code}")
+                val body = resp.body ?: throw IOException("Empty download")
+                val total = body.contentLength()
+                if (total > 0L) {
+                    val freeNow = com.jarvis.assistant.util.DeviceProfile.availableStorageBytes(tmp)
+                    if (!com.jarvis.assistant.util.DeviceProfile.hasEnoughStorage(freeNow, total * 2)) {
+                        val needMb = (total * 2 + com.jarvis.assistant.util.DeviceProfile.STORAGE_SAFETY_MARGIN_BYTES) / (1024 * 1024)
+                        throw IOException("Not enough free storage (need about ${needMb} MB free).")
+                    }
+                }
+                body.byteStream().use { input ->
+                    tmp.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        var done = 0L
+                        var last = -1
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            done += n
+                            // The last 10% of the bar covers unpacking.
+                            val pct = if (total > 0) (done * 90 / total).toInt() else 0
+                            if (pct != last) { last = pct; progress(pct) }
+                        }
                     }
                 }
             }
-        }
-        try {
             unpack(tmp, target, open)
         } finally {
             tmp.delete()

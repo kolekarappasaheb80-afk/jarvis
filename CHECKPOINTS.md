@@ -53,8 +53,8 @@ Target Device: Samsung Galaxy Tab A 8.0 (2019), SM-T295 — Android 11 (API 30),
 | Phase 9 | System TTS discovery and selection | Completed & pushed (`bb49847`) — `aapt2 compile` + structural checks passed; Gradle pending (Maven Central 429) |
 | Phase 10 | HayaiTTS compatibility | Completed & pushed (`757aa73`) — `aapt2 compile` + structural checks passed; on-device SM-T295 test still required |
 | Phase 11 | Greeting and voice playback | Completed & pushed (`91d5dde`) — structural checks passed; Gradle pending (Maven Central 429) |
-| Phase 12 | Low-RAM optimisation | Completed (`DeviceProfile`, `DeviceProfileTest`, `JarvisApp` `onTrimMemory`/`onLowMemory` unload hooks, 2 GB Kokoro budgets & 60s idle unload, guarded warmUp/prerender) |
-| Phase 13 | ARM compatibility and model safeguards | Pending |
+| Phase 12 | Low-RAM optimisation | Completed & pushed (`4185b43`) — structural checks passed; Gradle pending (Maven Central 429) |
+| Phase 13 | ARM compatibility and model safeguards | Completed (`EmbeddedRuntime` 2 GB LLM guard, `ModelDownloader` storage margin + timeouts + temp cleanup, `docs/ARM_COMPATIBILITY.md`) |
 | Phase 14 | Automation reliability and privacy | Pending |
 | Phase 15 | Unit tests and code verification | Pending |
 | Phase 16 | APK builds and compatibility verification | Pending |
