@@ -1,15 +1,33 @@
 <resources>
-    <color name="bg">#0F0F10</color>
-    <color name="surface">#18181A</color>
-    <color name="surface_high">#222225</color>
-    <color name="stroke">#2C2C30</color>
-    <color name="accent">#F2F2F2</color>
-    <color name="on_accent">#111112</color>
-    <color name="accent_dim">#66F2F2F2</color>
-    <color name="accent_faint">#1FF2F2F2</color>
-    <color name="text">#F2F2F2</color>
-    <color name="text_dim">#8E8E93</color>
-    <color name="ok">#5FBF7F</color>
-    <color name="warn">#D9A44A</color>
-    <color name="danger">#E5534B</color>
+    <!-- Core semantic palette (deep-blue holographic HUD) -->
+    <color name="bg">#040B16</color>
+    <color name="surface">#081426</color>
+    <color name="surface_high">#0D2038</color>
+    <color name="stroke">#1A3A5C</color>
+    <color name="accent">#38C8FF</color>
+    <color name="on_accent">#03101E</color>
+    <color name="accent_dim">#6638C8FF</color>
+    <color name="accent_faint">#1F38C8FF</color>
+    <color name="text">#E6F4FF</color>
+    <color name="text_dim">#7CA0BF</color>
+    <color name="ok">#2EE6A6</color>
+    <color name="warn">#F2B84B</color>
+    <color name="danger">#FF5B6E</color>
+
+    <!-- Extended holographic HUD tokens -->
+    <color name="hud_bg_deep">#02060D</color>
+    <color name="hud_bg_radial">#0A1E36</color>
+    <color name="hud_panel">#CC071324</color>
+    <color name="hud_panel_border">#5938C8FF</color>
+    <color name="hud_cyan">#38C8FF</color>
+    <color name="hud_cyan_bright">#9CE6FF</color>
+    <color name="hud_cyan_glow">#4038C8FF</color>
+    <color name="hud_cyan_muted">#4D7BA8C7</color>
+    <color name="hud_blue">#1674B8</color>
+    <color name="hud_blue_deep">#0B2D4F</color>
+    <color name="hud_grid">#1A38C8FF</color>
+    <color name="hud_text_label">#5B97BF</color>
+    <color name="hud_amber">#F2B84B</color>
+    <color name="hud_red">#FF5B6E</color>
+    <color name="hud_off">#2D455C</color>
 </resources>

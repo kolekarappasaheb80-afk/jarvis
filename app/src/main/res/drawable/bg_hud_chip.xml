@@ -1,0 +1,7 @@
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <corners android:radius="@dimen/hud_radius_pill" />
+    <solid android:color="@color/accent_faint" />
+    <stroke
+        android:width="@dimen/hud_stroke_hairline"
+        android:color="@color/hud_panel_border" />
+</shape>

@@ -1,0 +1,24 @@
+<resources>
+    <!-- Shared spacing & layout scale -->
+    <dimen name="hud_screen_pad">18dp</dimen>
+    <dimen name="hud_section_gap">28dp</dimen>
+    <dimen name="hud_panel_pad">14dp</dimen>
+    <dimen name="hud_item_gap">10dp</dimen>
+
+    <!-- Corner radii & hairlines -->
+    <dimen name="hud_radius_panel">10dp</dimen>
+    <dimen name="hud_radius_control">12dp</dimen>
+    <dimen name="hud_radius_pill">6dp</dimen>
+    <dimen name="hud_stroke_hairline">1dp</dimen>
+
+    <!-- Controls & touch targets (tablet-friendly >= 48dp) -->
+    <dimen name="hud_button_height">52dp</dimen>
+    <dimen name="hud_touch_min">48dp</dimen>
+
+    <!-- Typography scale -->
+    <dimen name="hud_text_title">26sp</dimen>
+    <dimen name="hud_text_status">18sp</dimen>
+    <dimen name="hud_text_value">16sp</dimen>
+    <dimen name="hud_text_body">14sp</dimen>
+    <dimen name="hud_text_label">11sp</dimen>
+</resources>
