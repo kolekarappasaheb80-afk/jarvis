@@ -19,6 +19,7 @@ import com.jarvis.assistant.CloudVoiceConfig
 import com.jarvis.assistant.KOKORO_VOICES
 import com.jarvis.assistant.Settings
 import com.jarvis.assistant.databinding.FragmentSettingsBinding
+import com.jarvis.assistant.voice.HayaiTtsCompat
 import com.jarvis.assistant.voice.Kokoro
 import com.jarvis.assistant.voice.Speaker
 import com.jarvis.assistant.voice.SystemTtsCatalog
@@ -253,13 +254,29 @@ class SettingsFragment : Fragment() {
                 ui.systemVoiceChips.select("")
                 return@discoverVoices
             }
-            ui.systemEngineStatus.visibility = View.GONE
+            ui.systemEngineStatus.visibility = View.VISIBLE
+            val hayaiEngine = HayaiTtsCompat.findEngine(SystemTtsCatalog.discoverEngines(ctx))
+            ui.systemEngineStatus.text = when {
+                hayaiEngine != null -> getString(R.string.hayai_tts_detected, hayaiEngine.label)
+                else -> getString(R.string.hayai_tts_missing)
+            }
             voices.take(MAX_SYSTEM_VOICE_CHIPS).forEach { v ->
                 ui.systemVoiceChips.addChoice(v.displayName, v.name)
             }
             val savedVoice = settings.systemTtsVoice
-            val selected = savedVoice.takeIf { id -> id.isEmpty() || voices.take(MAX_SYSTEM_VOICE_CHIPS).any { it.name == id } }.orEmpty()
+            val recommended = if (hayaiEngine != null && enginePkg == hayaiEngine.packageName) {
+                HayaiTtsCompat.pickPreferredVoice(voices)?.name.orEmpty()
+            } else {
+                ""
+            }
+            val selected = savedVoice
+                .takeIf { id -> id.isEmpty() || voices.take(MAX_SYSTEM_VOICE_CHIPS).any { it.name == id } }
+                ?.ifEmpty { recommended }
+                .orEmpty()
             ui.systemVoiceChips.select(selected)
+            if (selected != savedVoice && selected.isNotEmpty()) {
+                settings.systemTtsVoice = selected
+            }
             ui.systemVoiceChips.setOnCheckedStateChangeListener { _, _ ->
                 settings.systemTtsVoice = ui.systemVoiceChips.selectedTag.orEmpty()
             }
