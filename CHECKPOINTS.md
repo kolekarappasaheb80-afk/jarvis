@@ -38,6 +38,21 @@ Target Device: Samsung Galaxy Tab A 8.0 (2019), SM-T295 — Android 11 (API 30),
   - **Upstream artifacts**: `claude-delivery/` directory is committed on `master`; preserved untouched.
   - **Build/test status**: No build or test run performed in Phase 3 (audit only). Phase 2 recorded baseline 4-ABI debug APKs built and verified (`armeabi-v7a` 26M, `arm64-v8a` 28M, `x86_64` 30M, `universal` 53M); APKs are not committed.
 
+## New Account Recovery & Audit Findings (2026-12-27)
+
+- **Workspace state before clone**: Fresh workspace (`/home/antigravity`) containing only `.android` and `.gradle`. No prior repository checkout, no uncommitted modifications, and no partial local work.
+- **Repository recovery**: Cloned `kolekarappasaheb80-afk/jarvis` into `/home/antigravity/kolekarappasaheb80-afk/jarvis` and checked out `vision-jarvis-custom` tracking `origin/vision-jarvis-custom`.
+- **Remote verification**: `origin/vision-jarvis-custom` HEAD verified at `9bd75b7423d596b96ebe7313170876298056802c` (`fix(runtime): phase 13 - ARM compatibility and low-RAM/storage model safeguards`).
+- **Working tree**: Clean (`git status` reports nothing to commit, working tree clean).
+- **Phases 1–13 inspection (`855bdd0..9bd75b7`)**: 37 files changed (2,493 insertions, 223 deletions). All 13 prior phase commits are present on `origin/vision-jarvis-custom`:
+  - Phase 1 (`85027b3`), Phase 2 (`c69a14f`), Phase 3 (`0fde72c`)
+  - Phase 4 (`e9617a5`), Phase 5 (`c0cb61a`), Phase 6 (`2867f20`), Phase 7 (`9ecac55`)
+  - Phase 8 (`3f6be0f`), Phase 9 (`bb49847`), Phase 10 (`757aa73`), Phase 11 (`91d5dde`)
+  - Phase 12 (`4185b43`), Phase 13 (`9bd75b7`)
+- **Verification caveat**: Phases 4–13 recorded structural / `aapt2 compile` checks only; Gradle compilation and unit tests were previously blocked by Maven Central HTTP 429. No feature has been physically verified on the SM-T295 tablet.
+- **Build environment**: OpenJDK 21 (`21.0.13.0.3`), `ANDROID_HOME=/opt/android-sdk` (`android-34`, `android-35`, `android-36`; build-tools `33.0.2`, `34.0.0`, `35.0.0`), `gh` authenticated as `kolekarappasaheb80-afk`. `agy` CLI not installed; quota cannot be queried.
+- **Exact starting point**: Phase 14 — Accessibility automation reliability.
+
 ## Phases
 
 | Phase | Description | Status |
@@ -54,8 +69,12 @@ Target Device: Samsung Galaxy Tab A 8.0 (2019), SM-T295 — Android 11 (API 30),
 | Phase 10 | HayaiTTS compatibility | Completed & pushed (`757aa73`) — `aapt2 compile` + structural checks passed; on-device SM-T295 test still required |
 | Phase 11 | Greeting and voice playback | Completed & pushed (`91d5dde`) — structural checks passed; Gradle pending (Maven Central 429) |
 | Phase 12 | Low-RAM optimisation | Completed & pushed (`4185b43`) — structural checks passed; Gradle pending (Maven Central 429) |
-| Phase 13 | ARM compatibility and model safeguards | Completed (`EmbeddedRuntime` 2 GB LLM guard, `ModelDownloader` storage margin + timeouts + temp cleanup, `docs/ARM_COMPATIBILITY.md`) |
-| Phase 14 | Automation reliability and privacy | Pending |
-| Phase 15 | Unit tests and code verification | Pending |
-| Phase 16 | APK builds and compatibility verification | Pending |
-| Phase 17 | Final delivery and handover | Pending |
+| Phase 13 | ARM compatibility and model safeguards | Completed & pushed (`9bd75b7`) — `EmbeddedRuntime` 2 GB LLM guard, `ModelDownloader` storage margin + timeouts + temp cleanup, `docs/ARM_COMPATIBILITY.md` |
+| Phase 14 | Accessibility automation reliability | In progress |
+| Phase 15 | Automation safety and privacy | Pending |
+| Phase 16 | Unit tests and compilation | Pending |
+| Phase 17 | Regression and feature verification | Pending |
+| Phase 18 | APK build and ABI packaging | Pending |
+| Phase 19 | APK compatibility and final technical inspection | Pending |
+| Phase 20 | Final APK packaging and GitHub verification | Pending |
+| Phase 21 | Final documentation and handover | Pending |
